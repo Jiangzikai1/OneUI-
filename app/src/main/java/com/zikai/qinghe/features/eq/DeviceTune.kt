@@ -16,8 +16,8 @@ object DeviceTune {
 
     /** 已知适配的机型（型号前缀 → 说明） */
     private val PROFILES: List<Pair<Regex, String>> = listOf(
-        Regex("SM-S92[89]\\w*") to "S24 / S24+ / S24 Ultra：125~250Hz 补下潜，1~2kHz 去喊感",
-        Regex("SM-S93\\w*") to "S25 系列：低频本体更足，以压中高为主",
+        Regex("SM-S92[89]\\w*") to "S24 系列：62/125Hz 承重，250Hz 只给厚度，500Hz 清闷",
+        Regex("SM-S93\\w*") to "S25 系列：低频本身更足，250Hz 少给",
         Regex("SM-F\\w*") to "折叠屏：外放腔体小，低频少给、多靠压缩"
     )
 
