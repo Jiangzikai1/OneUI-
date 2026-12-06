@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  前景：一只带提手的「轻盒」，盒内是 WiFi 信号弧。
+  图形收紧在 108 的安全区内（18–90），圆形 / 方圆 / 泪滴遮罩下都不会被裁。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 提手 -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M44,30 L64,30"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="5.5" />
+
+    <!-- 盒体 -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M36,40 h36 a10,10 0 0 1 10,10 v26 a10,10 0 0 1 -10,10 h-36 a10,10 0 0 1 -10,-10 v-26 a10,10 0 0 1 10,-10 z"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="5.5" />
+
+    <!-- WiFi：点 + 两道弧 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,74 m-3.6,0 a3.6,3.6 0 1,0 7.2,0 a3.6,3.6 0 1,0 -7.2,0" />
+
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M44.8,66 a13,13 0 0 1 18.4,0"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="5" />
+
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M38.5,58.4 a22,22 0 0 1 31,0"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="5" />
+</vector>

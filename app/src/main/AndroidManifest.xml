@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <!-- 读 SSID 的权限：Android 13+ 用 NEARBY_WIFI_DEVICES 且声明 neverForLocation，
+         系统就不会把它当定位用途；只有 12 及以下才退化为要位置权限。 -->
+    <uses-permission
+        android:name="android.permission.ACCESS_FINE_LOCATION"
+        android:maxSdkVersion="32" />
+    <uses-permission
+        android:name="android.permission.NEARBY_WIFI_DEVICES"
+        android:usesPermissionFlags="neverForLocation" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- 挂全局音效（扬声器低音） -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH"
+        android:maxSdkVersion="30" />
+
+    <application
+        android:name=".App"
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_app"
+        android:roundIcon="@mipmap/ic_app_round"
+        android:label="@string/app_name"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:supportsRtl="true"
+        android:theme="@style/AppTheme"
+        android:usesCleartextTraffic="true">
+
+        <!--
+          LSPosed / Vector 模块声明。缺这几条 meta-data，管理器根本不会把本 APK 当成模块，
+          模块列表里看不到它，也就永远不会有作用域可勾、永远注入不了。
+        -->
+        <meta-data
+            android:name="xposedmodule"
+            android:value="true" />
+        <meta-data
+            android:name="xposeddescription"
+            android:value="OneUI 轻盒：门户地址捕获与静默登录（需要 LSPosed / Vector）" />
+        <meta-data
+            android:name="xposedminversion"
+            android:value="93" />
+        <meta-data
+            android:name="xposedscope"
+            android:resource="@array/xposed_scope" />
+
+        <activity
+            android:name=".ui.MainActivity"
+            android:exported="true"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".ui.WifiDetailActivity"
+            android:exported="false"
+            android:label="WiFi 自动登录" />
+        <activity
+            android:name=".ui.LogActivity"
+            android:exported="false"
+            android:label="运行日志" />
+
+        <activity
+            android:name=".ui.BtLinkActivity"
+            android:exported="false"
+            android:label="蓝牙联动" />
+
+        <activity
+            android:name=".ui.EqActivity"
+            android:exported="false"
+            android:label="扬声器均衡" />
+
+        <service
+            android:name=".features.btlink.BtLinkService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="bluetooth_audio_link" />
+        </service>
+
+        <service
+            android:name=".features.eq.SpeakerEqService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="global_audio_effect_speaker_eq" />
+        </service>
+
+        <service
+            android:name=".features.wifi.WifiAutoLoginService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="captive_portal_auto_login" />
+        </service>
+
+        <service
+            android:name=".features.cmc.CmcRelayService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="samsung_push_local_relay" />
+        </service>
+
+        <receiver
+            android:name=".features.wifi.BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- LSP Hook 进程通过广播通知本应用：系统门户页面已出现 -->
+        <receiver
+            android:name=".features.wifi.LspPortalReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.zikai.qinghe.action.LSP_PORTAL_SEEN" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  门户认证页面普遍是 http（网关 IP 不固定，无法按域名白名单），
+  因此这里显式允许明文流量；应用自身不传输任何业务数据，只提交认证表单。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

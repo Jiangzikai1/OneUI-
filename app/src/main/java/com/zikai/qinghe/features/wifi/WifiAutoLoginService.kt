@@ -1,0 +1,371 @@
+package com.zikai.qinghe.features.wifi
+
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.os.Build
+import android.os.IBinder
+import android.os.SystemClock
+import androidx.core.content.ContextCompat
+import com.zikai.qinghe.core.FeatureManager
+import com.zikai.qinghe.core.Logs
+import com.zikai.qinghe.core.Prefs
+import com.zikai.qinghe.core.RootShell
+import com.zikai.qinghe.core.UiFeedback
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+
+/**
+ * 后台常驻监听：WiFi 连上 / 验证状态变化 / 心跳，都会尝试静默登录。
+ * 使用 specialUse 前台服务类型，兼容 Android 15+ 的后台限制。
+ */
+class WifiAutoLoginService : Service() {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val gate = Mutex()
+    private lateinit var cm: ConnectivityManager
+    private lateinit var client: PortalClient
+    private var callback: ConnectivityManager.NetworkCallback? = null
+    private var heartbeat: Job? = null
+
+    @Volatile
+    private var wifiNetwork: Network? = null
+    private var attempts = 0
+    private var lastAttemptAt = 0L
+    private var lastReachableAt = 0L
+
+    /** 上一次登录成功的时间（用于识别“刚登录就被顶掉”） */
+    private var lastOkAt = 0L
+
+    /** 连续被顶掉的次数，用来算退避时长 */
+    private var kickCount = 0
+
+    /** 让位退避截止时间（elapsedRealtime） */
+    private var backoffUntil = 0L
+
+    /**
+     * 当前这个 WiFi 是否已被确认「根本不需要门户」。
+     * 确认过的网络只在很长周期做兜底探测，平时连快检都不做，几乎零请求。
+     */
+    @Volatile
+    private var currentSsidNoPortal = false
+
+    /** 亮屏时补一次完整探测：用户要用网了，这时候被顶掉的情况必须尽快发现 */
+    private val screenOnReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != Intent.ACTION_SCREEN_ON) return
+            scope.launch { attempt("亮屏检查", full = true) }
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        client = PortalClient(this)
+        NotificationHelper.ensureChannel(this)
+        startForeground(
+            NotificationHelper.NOTIFICATION_ID,
+            NotificationHelper.build(this, "WiFi 自动登录", "运行中")
+        )
+        registerCallbacks()
+        runCatching {
+            ContextCompat.registerReceiver(
+                this,
+                screenOnReceiver,
+                IntentFilter(Intent.ACTION_SCREEN_ON),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+        }.onFailure { Logs.w("wifi", "注册亮屏广播失败: ${it.message}") }
+        startHeartbeat()
+        running = true
+        setEvent("服务已启动，等待网络事件")
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // 开关没开就立刻退出：任何路径（开机、被外部拉起、系统重试）拉起本服务时，
+        // 都必须先确认功能确实处于开启状态，否则不允许留在后台。
+        val enabled = runCatching {
+            FeatureManager.byId("wifi_autologin")?.let { FeatureManager.isEnabled(it) } ?: false
+        }.getOrDefault(false)
+        if (!enabled) {
+            Logs.i("wifi", "开关未开启，服务自行退出")
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        running = false
+        runCatching { callback?.let { cm.unregisterNetworkCallback(it) } }
+        runCatching { unregisterReceiver(screenOnReceiver) }
+        heartbeat?.cancel()
+        scope.cancel()
+        lastEvent = "服务已停止"
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun registerCallbacks() {
+        val request = NetworkRequest.Builder()
+            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+            .build()
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                wifiNetwork = network
+                trigger("WiFi 已连接")
+            }
+
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                wifiNetwork = network
+                val validated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                val captive = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)
+                if (!validated || captive) {
+                    trigger("验证状态变化 validated=$validated captive=$captive")
+                }
+            }
+
+            override fun onLost(network: Network) {
+                if (network == wifiNetwork) {
+                    wifiNetwork = null
+                    attempts = 0
+                    // 主动断开/换网不算被顶，清掉这个标记，避免重连后误判为账号冲突
+                    lastOkAt = 0
+                    backoffUntil = 0
+                    setEvent("WiFi 已断开")
+                }
+            }
+        }
+        callback = cb
+        runCatching { cm.registerNetworkCallback(request, cb) }
+            .onFailure { Logs.e("wifi", "注册网络回调失败: ${it.message}") }
+    }
+
+    private fun startHeartbeat() {
+        heartbeat = scope.launch {
+            var idleTicks = 0
+            while (isActive) {
+                delay(HEARTBEAT_MS)
+                val net = wifiNetwork ?: NetUtil.wifiNetwork(cm) ?: continue
+                wifiNetwork = net
+
+                if (needsFullProbe(net)) {
+                    // 系统已经说这个网有问题（未验证 / 被判定为门户），直接做完整探测
+                    idleTicks = 0
+                    attempt("心跳探测（系统标记异常）", full = true)
+                } else if (idleTicks + 1 >= probeLimit()) {
+                    // 一直正常：按当前网络类型决定兜底周期
+                    idleTicks = 0
+                    attempt("周期兜底探测", full = true)
+                } else {
+                    // 其余心跳只读系统状态（零请求），不打扰网络
+                    idleTicks++
+                    attempt("心跳快检", full = false)
+                }
+            }
+        }
+    }
+
+    /** 只读 NetworkCapabilities，判断是否值得发 HTTP 探测（不发请求，成本为 0） */
+    private fun needsFullProbe(net: Network): Boolean {
+        val caps = runCatching { cm.getNetworkCapabilities(net) }.getOrNull() ?: return true
+        val validated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        val captive = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)
+        return !validated || captive
+    }
+
+    /** 已经确认无门户的网络，兜底周期拉长到 1 小时；其余保持 16 分钟 */
+    private fun probeLimit(): Int = if (currentSsidNoPortal) OPEN_PROBE_TICKS else FULL_PROBE_TICKS
+
+    private fun noPortalKey(ssid: String): String = "noportal_" + ssid.hashCode()
+
+    private fun isKnownNoPortal(ssid: String?): Boolean =
+        ssid != null && Prefs.of(this).getBoolean(noPortalKey(ssid), false)
+
+    private fun setNoPortal(ssid: String, value: Boolean) {
+        Prefs.of(this).edit().putBoolean(noPortalKey(ssid), value).apply()
+    }
+
+    private fun trigger(reason: String) {
+        scope.launch { attempt(reason, full = true) }
+    }
+
+    /**
+     * @param full true = 做完整 HTTP 探测（网关 302 / generate_204 全走一遍）
+     *             false = 快速路径，系统说“已验证且非门户”就直接算在线，不发任何请求
+     */
+    private suspend fun attempt(reason: String, full: Boolean = true) {
+        if (!gate.tryLock()) return
+        try {
+            val net = wifiNetwork ?: NetUtil.wifiNetwork(cm) ?: return
+            val now = SystemClock.elapsedRealtime()
+            // 让位退避中：宁可暂时没网，也不要和另一台设备来回互踢
+            if (now < backoffUntil) return
+            if (now - lastAttemptAt < MIN_INTERVAL_MS) return
+            if (attempts >= MAX_ATTEMPTS) {
+                if (now - lastAttemptAt < COOLDOWN_MS) return
+                attempts = 0
+            }
+            lastAttemptAt = now
+
+            val ssid = NetUtil.ssid(this)
+            val profile = ProfileStore.match(this, ssid)
+            if (profile == null) {
+                setEvent("未配置账号（当前 ${ssid ?: "任意 WiFi"}）", notify = false)
+                return
+            }
+
+            // 这个 WiFi 以前被明确判定过「没有门户」：快检阶段直接退出，一个请求都不发
+            val knownOpen = isKnownNoPortal(ssid)
+            currentSsidNoPortal = knownOpen
+            if (knownOpen && !full) return
+
+            val probe = client.detect(net, quick = !full)
+            if (probe.online) {
+                // 记住这个网络到底有没有门户，决定以后的探测频率
+                if (ssid != null) {
+                    when (probe.portalSeen) {
+                        false -> if (!knownOpen) {
+                            setNoPortal(ssid, true)
+                            currentSsidNoPortal = true
+                            Logs.i("wifi", "$ssid 确认无门户，之后只在每小时兜底探一次")
+                        }
+                        true -> if (knownOpen) {
+                            setNoPortal(ssid, false)
+                            currentSsidNoPortal = false
+                            Logs.i("wifi", "$ssid 又出现门户，恢复正常探测")
+                        }
+                        null -> Unit
+                    }
+                }
+                // 长时间稳定在线，说明上一次“被顶”只是偶发，冲突计数清零
+                if (kickCount > 0 && now - lastOkAt > STABLE_MS) {
+                    kickCount = 0
+                    Logs.i("wifi", "已稳定在线，账号冲突计数清零")
+                }
+                if (attempts != 0 || lastReachableAt == 0L) {
+                    attempts = 0
+                    lastReachableAt = now
+                    Logs.i("wifi", "网络可用，无需登录")
+                }
+                return
+            }
+
+            // 刚登录成功没多久又被拦 → 基本可以确定是同一账号在另一台设备上登录，把本机顶了。
+            // 这时候继续重登只会互相踢，干脆让位：指数退避 + 随机抖动。
+            if (lastOkAt > 0 && now - lastOkAt < KICK_WINDOW_MS) {
+                kickCount++
+                val waitMs = backoffMs(kickCount)
+                backoffUntil = now + waitMs
+                lastOkAt = 0
+                val sec = waitMs / 1000
+                Logs.w("wifi", "疑似账号被其他设备占用（第 $kickCount 次），让位 ${sec}s")
+                setEvent("账号可能被其他设备占用，${sec}s 后再试", notify = true)
+                return
+            }
+
+            if (attempts == 0) {
+                Logs.i("wifi", "检测到认证门户 ${probe.portalUrl ?: "<网关>"}（触发：$reason）")
+            }
+            val result = client.login(net, probe)
+            if (result.ok) {
+                attempts = 0
+                lastOkAt = now
+                Logs.i("wifi", result.message)
+                if (!result.detail.isBlank()) Logs.i("wifi", result.detail.replace("\n", " | "))
+                setEvent("已登录 ${ssid ?: ""}".trim(), notify = true)
+            } else {
+                attempts++
+                Logs.w("wifi", "登录失败 ${attempts}/$MAX_ATTEMPTS：${result.message}")
+                if (!result.detail.isBlank()) Logs.w("wifi", result.detail.replace("\n", " | "))
+                setEvent("登录失败 ${attempts}/$MAX_ATTEMPTS：${result.message}", notify = true)
+                if (attempts >= 3 && RootShell.isAvailable()) {
+                    Logs.i("wifi", "root：触发 WiFi 重连")
+                    RootShell.exec("cmd wifi reconnect")
+                }
+            }
+        } finally {
+            gate.unlock()
+        }
+    }
+
+    /** 指数退避：1→2→4→8→15 分钟封顶，再加 0~30s 抖动错开两台设备的重试时刻 */
+    private fun backoffMs(n: Int): Long {
+        val base = BACKOFF_BASE_MS shl (minOf(n - 1, 5))
+        val capped = minOf(base, BACKOFF_MAX_MS)
+        return capped + (0..30_000L).random()
+    }
+
+    /**
+     * 记录事件。通知栏不再随事件改写（保持一条安静常驻），
+     * 只有应用在前台时用 Toast 告诉你结果，后台就静默记日志。
+     */
+    private fun setEvent(text: String, notify: Boolean = false) {
+        lastEvent = text
+        if (notify) UiFeedback.toast(text)
+    }
+
+    companion object {
+        /**
+         * 心跳间隔。原来 30 秒，两台设备共用一套账号时会高频互相顶掉；
+         * 门户会话通常能撑几十分钟，120 秒足够及时，也大幅降低互踢概率。
+         */
+        private const val HEARTBEAT_MS = 120_000L
+
+        /**
+         * 系统一直说"已验证"时，每隔多少次心跳做一次完整兜底探测。
+         * 8 × 120s ≈ 16 分钟 —— 正常联网几乎不产生请求，又能兜住系统没察觉的掉线。
+         */
+        private const val FULL_PROBE_TICKS = 8
+
+        /** 已确认「无门户」的网络：30 × 120s = 1 小时才做一次兜底探测 */
+        private const val OPEN_PROBE_TICKS = 30
+        private const val MIN_INTERVAL_MS = 8_000L
+        private const val COOLDOWN_MS = 300_000L
+        private const val MAX_ATTEMPTS = 8
+
+        /** 登录后这么短时间内就被拦，判定为“被别的设备顶掉” */
+        private const val KICK_WINDOW_MS = 150_000L
+
+        /** 稳定在线超过这么长时间，才把冲突计数清零 */
+        private const val STABLE_MS = 600_000L
+
+        private const val BACKOFF_BASE_MS = 60_000L
+        private const val BACKOFF_MAX_MS = 900_000L
+
+        @Volatile
+        var running: Boolean = false
+
+        @Volatile
+        var lastEvent: String = "未启动"
+
+        fun start(ctx: Context) {
+            val intent = Intent(ctx, WifiAutoLoginService::class.java)
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    ctx.startForegroundService(intent)
+                } else {
+                    ctx.startService(intent)
+                }
+            }.onFailure { Logs.e("wifi", "启动服务失败: ${it.javaClass.simpleName} ${it.message}") }
+        }
+
+        fun stop(ctx: Context) {
+            runCatching { ctx.stopService(Intent(ctx, WifiAutoLoginService::class.java)) }
+        }
+    }
+}

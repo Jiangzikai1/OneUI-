@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      LSPosed 预置作用域：装上模块后默认勾选这些包，省掉手动勾选。
+      第一个是本应用自己（SelfAliveHook 用它证明注入成功）；
+      第二个是系统门户登录页（CaptivePortalHook 从它里面抓门户地址）。
+    -->
+    <string-array name="xposed_scope">
+        <item>com.zikai.qinghe</item>
+        <item>com.google.android.captiveportallogin</item>
+        <item>com.android.captiveportallogin</item>
+    </string-array>
+</resources>

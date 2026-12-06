@@ -1,0 +1,24 @@
+# 忽略构建产物与本机配置
+*.iml
+.gradle/
+build/
+local.properties
+.idea/
+.DS_Store
+captures/
+.externalNativeBuild/
+.cxx/
+
+# 应用产物
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# 运行时导出的备份/日志
+prefs-backup.xml
+shot-*.png
+
+# 已还原的签名文件（只保留 .b64）
+keystore/*.keystore
+keystore/*.jks

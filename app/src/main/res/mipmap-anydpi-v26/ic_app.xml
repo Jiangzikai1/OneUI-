@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_app_bg" />
+    <foreground android:drawable="@drawable/ic_app_fg" />
+    <!-- Android 13+ 主题图标：系统按壁纸取色，这里用前景图形当遮罩 -->
+    <monochrome android:drawable="@drawable/ic_app_fg" />
+</adaptive-icon>
