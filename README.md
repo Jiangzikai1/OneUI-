@@ -46,8 +46,11 @@ export JAVA_HOME=/path/to/jdk-17
 git tag v0.4.3 && git push origin v0.4.3
 ```
 
-CI 会用 `keystore/debug.keystore.b64` 还原同一个调试签名证书，保证每个版本签名一致，
-可以直接覆盖安装（不会丢已保存的 WiFi 账号）。
+签名证书 `keystore/debug.keystore` 随仓库一起提供，并在 `app/build.gradle.kts` 里显式指定
+（不依赖 `$HOME/.android` 的默认证书）。这样本地与 CI 签出的指纹完全一致：
+`0D:E7:87:…:F0:6C`，可以直接覆盖安装，不会丢已保存的 WiFi 账号。
+
+> 这是 Android 通用调试证书（口令 `android`），仅供自用分发，不要拿去上架商店。
 
 ## 版本记录
 

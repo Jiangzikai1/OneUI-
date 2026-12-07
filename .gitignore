@@ -20,5 +20,3 @@ prefs-backup.xml
 shot-*.png
 
 # 已还原的签名文件（只保留 .b64）
-keystore/*.keystore
-keystore/*.jks

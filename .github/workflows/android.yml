@@ -20,14 +20,9 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Restore debug keystore
-        run: |
-          mkdir -p "$HOME/.android"
-          base64 -d keystore/debug.keystore.b64 > "$HOME/.android/debug.keystore"
-
-      - uses: gradle/actions/setup-gradle@v4
-
       - name: Build debug APK
+        # 签名证书由 app/build.gradle.kts 从 keystore/debug.keystore.b64 还原，
+        # 不依赖 $HOME/.android —— 否则每个版本指纹都不同，覆盖安装会签名冲突
         run: gradle assembleDebug --console=plain
 
       - name: Rename artifact
