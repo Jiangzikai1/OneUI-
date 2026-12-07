@@ -17,16 +17,16 @@ import com.zikai.qinghe.features.eq.EqStore
 import com.zikai.qinghe.features.eq.SpeakerEqService
 
 /**
- * 十段均衡详情页。
+ * OneUI 均衡器。
  *
- * 布局顺序刻意写成「低频在上、高频在下」，并在上面写清楚方向，避免"哪边是高"的歧义。
- * 每个频点标了区域名（超低/低音/中/高音），不用记数字也能找到要动的那一段。
+ * 版式按 One UI 设置页做：居中大标题 + 返回箭头 + 分组卡片（组内带内缩分隔线）。
  */
 class EqActivity : BaseActivity() {
 
     private var profile = EqProfile()
     private lateinit var tvStatus: TextView
     private lateinit var tvPunch: TextView
+    private lateinit var tvResetTitle: TextView
     private val bars = ArrayList<SeekBar>()
     private val values = ArrayList<TextView>()
     private val presets = ArrayList<TextView>()
@@ -37,25 +37,17 @@ class EqActivity : BaseActivity() {
 
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(Ui.dp(this@EqActivity, 18f), topBase(),
-                Ui.dp(this@EqActivity, 18f), Ui.dp(this@EqActivity, 28f))
+            setPadding(Ui.dp(this@EqActivity, 16f), Ui.topInset(this@EqActivity, 24f),
+                Ui.dp(this@EqActivity, 16f), Ui.dp(this@EqActivity, 28f))
             setBackgroundColor(getColor(R.color.bg))
         }
 
-        content.addView(Ui.title(this, "扬声器均衡", 22f))
+        content.addView(Ui.pageHeader(this, "OneUI 均衡器") { finish() })
 
-        tvStatus = Ui.chip(this, "", R.color.text_muted).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = Ui.dp(this@EqActivity, 10f) }
-        }
-        content.addView(tvStatus)
+        // ---- 预设 + 低频推力 ----
+        val head = Ui.Group(this)
 
-        // ---- 方向说明：从上往下 = 低音 → 高音 ----
-        content.addView(Ui.body(this, "从上往下：低音 → 高音（31Hz 最低，16kHz 最高）"))
-
-        // ---- 预设 ----
-        val presetRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val chipStrip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         EqProfile.PRESETS.forEach { preset ->
             val chip = Ui.chip(this, preset.name, R.color.text_secondary).apply {
                 textSize = 12f
@@ -72,27 +64,33 @@ class EqActivity : BaseActivity() {
                 }
             }
             presets.add(chip)
-            presetRow.addView(chip)
+            chipStrip.addView(chip)
         }
-        content.addView(android.widget.HorizontalScrollView(this).apply {
+        val presetCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(Ui.dp(this@EqActivity, 18f), Ui.dp(this@EqActivity, 15f),
+                Ui.dp(this@EqActivity, 18f), Ui.dp(this@EqActivity, 15f))
+        }
+        presetCol.addView(Ui.title(this, "预设", 15.5f))
+        presetCol.addView(android.widget.HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = Ui.dp(this@EqActivity, 6f) }
-            addView(presetRow)
+            setPadding(0, Ui.dp(this@EqActivity, 10f), 0, 0)
+            addView(chipStrip)
         })
+        presetCol.addView(Ui.title(this, "从上往下：低音 → 高音（31Hz 最低，16kHz 最高）", 11.5f).apply {
+            setTextColor(getColor(R.color.text_muted))
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+            setPadding(0, Ui.dp(this@EqActivity, 10f), 0, 0)
+        })
+        head.addRow(presetCol)
 
-        // 本机适配说明：型号对得上就直说，对不上也如实写
-        content.addView(Ui.body(this, DeviceTune.note()))
-
-        // ---- 低频推力（炮量）----
-        val punchCard = Ui.card(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = Ui.dp(this@EqActivity, 12f) }
+        val punchRow = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(Ui.dp(this@EqActivity, 18f), Ui.dp(this@EqActivity, 12f),
+                Ui.dp(this@EqActivity, 18f), Ui.dp(this@EqActivity, 10f))
         }
         val punchHead = Ui.horizontal(this)
-        punchHead.addView(Ui.title(this, "低频推力", 14f),
+        punchHead.addView(Ui.title(this, "低频推力", 15.5f),
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         tvPunch = TextView(this).apply {
             text = punchText(profile.punch)
@@ -102,10 +100,13 @@ class EqActivity : BaseActivity() {
             includeFontPadding = false
         }
         punchHead.addView(tvPunch)
-        punchCard.addView(punchHead)
-        punchCard.addView(Ui.body(this, "压缩低频并补回音量，比单纯抬 EQ 更\u201c炮\u201d"))
-
-        punchCard.addView(slider(
+        punchRow.addView(punchHead)
+        punchRow.addView(Ui.title(this, "压缩低频再补回音量，比单纯抬 EQ 更有力度", 12f).apply {
+            setTextColor(getColor(R.color.text_muted))
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+            setPadding(0, Ui.dp(this@EqActivity, 4f), 0, 0)
+        })
+        punchRow.addView(slider(
             max = EqProfile.MAX_PUNCH,
             initial = profile.punch,
             onChange = { tvPunch.text = punchText(it) },
@@ -114,24 +115,18 @@ class EqActivity : BaseActivity() {
                 persist()
             }
         ))
-        content.addView(punchCard)
+        head.addRow(punchRow)
+        content.addView(head)
 
-        // ---- 十段 ----
-        val card = Ui.card(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = Ui.dp(this@EqActivity, 9f) }
-        }
-        EqProfile.BANDS_HZ.forEachIndexed { index, hz -> card.addView(bandRow(index, hz)) }
-        content.addView(card)
+        // ---- 10 段 ----
+        val bands = Ui.Group(this)
+        EqProfile.BANDS_HZ.forEachIndexed { index, hz -> bands.addRow(bandRow(index, hz)) }
+        content.addView(bands)
 
-        // ---- 旁路对比 ----
-        val bypassRow = Ui.rowH(this).apply {
-            setPadding(Ui.dp(this@EqActivity, 14f), Ui.dp(this@EqActivity, 6f),
-                Ui.dp(this@EqActivity, 14f), Ui.dp(this@EqActivity, 6f))
-        }
-        bypassRow.addView(Ui.title(this, "旁路对比", 14f),
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        // ---- 旁路 + 还原 ----
+        val actions = Ui.Group(this)
+
+        val bypassRow = Ui.settingRow(this, "旁路对比", "临时摘掉效果，和原厂 A/B")
         val toggle = Ui.toggle(this)
         toggle.setCheckedWithoutAnimation(profile.bypass)
         toggle.onCheckedChange = { checked ->
@@ -139,30 +134,33 @@ class EqActivity : BaseActivity() {
             persist()
         }
         bypassRow.addView(toggle)
-        content.addView(bypassRow)
+        actions.addRow(bypassRow)
 
-        // ---- 还原 ----
-        val reset = Ui.row(this).apply {
-            setPadding(Ui.dp(this@EqActivity, 14f), Ui.dp(this@EqActivity, 15f),
-                Ui.dp(this@EqActivity, 14f), Ui.dp(this@EqActivity, 15f))
-            setOnClickListener {
-                Ui.tap(this)
-                profile = profile.withPreset(EqProfile.PRESETS[0])
-                syncBars()
-                persist()
-            }
+        val resetRow = Ui.settingRow(this, "还原默认值", "回到当前这套预设的出厂曲线")
+        tvResetTitle = (resetRow.getChildAt(0) as LinearLayout).getChildAt(0) as TextView
+        resetRow.addView(Ui.chevron(this))
+        resetRow.isClickable = true
+        resetRow.setOnClickListener {
+            Ui.tap(resetRow)
+            profile = profile.withPreset(profile.presetDefaults())
+            syncBars()
+            persist()
         }
-        reset.addView(Ui.title(this, "还原平直", 14f).apply {
-            setTextColor(getColor(R.color.text_secondary))
+        actions.addRow(resetRow)
+
+        content.addView(actions)
+
+        tvStatus = Ui.title(this, "", 11f).apply {
+            setTextColor(getColor(R.color.text_muted))
             gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-        })
-        content.addView(reset)
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+            setPadding(0, Ui.dp(this@EqActivity, 6f), 0, 0)
+        }
+        content.addView(tvStatus)
 
         setContentView(ScrollView(this).apply {
             setBackgroundColor(getColor(R.color.bg))
+            isVerticalScrollBarEnabled = false
             addView(content)
         })
         syncBars()
@@ -253,6 +251,7 @@ class EqActivity : BaseActivity() {
             values.getOrNull(i)?.text = dbText(db)
         }
         tvPunch.text = punchText(profile.punch)
+        tvResetTitle.text = "还原「${profile.presetName}」的默认值"
         highlightPreset()
     }
 

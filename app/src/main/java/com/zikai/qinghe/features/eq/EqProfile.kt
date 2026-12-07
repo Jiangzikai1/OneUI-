@@ -18,7 +18,9 @@ data class Preset(val name: String, val gains: IntArray, val punch: Int)
 data class EqProfile(
     val gains: List<Int> = List(BANDS_HZ.size) { 0 },
     val punch: Int = DEFAULT_PUNCH,
-    val bypass: Boolean = false
+    val bypass: Boolean = false,
+    /** 当前曲线是基于哪套预设改的；"还原"就回到这套预设的出厂值 */
+    val presetName: String = "平直"
 ) {
 
     fun gain(index: Int): Int = gains.getOrElse(index) { 0 }
@@ -36,8 +38,13 @@ data class EqProfile(
 
     fun withPreset(preset: Preset): EqProfile = copy(
         gains = List(BANDS_HZ.size) { preset.gains.getOrElse(it) { 0 }.coerceIn(MIN_DB, MAX_DB) },
-        punch = preset.punch.coerceIn(0, MAX_PUNCH)
+        punch = preset.punch.coerceIn(0, MAX_PUNCH),
+        presetName = preset.name
     )
+
+    /** 这套预设的出厂值 */
+    fun presetDefaults(): Preset =
+        PRESETS.firstOrNull { it.name == presetName } ?: PRESETS.first()
 
     /** 卡片/状态行用的一句话 */
     fun describe(): String = when {
@@ -88,6 +95,7 @@ object EqStore {
     private const val K_GAINS = "eq_gains"
     private const val K_PUNCH = "eq_punch"
     private const val K_BYPASS = "eq_bypass"
+    private const val K_PRESET = "eq_preset"
 
     fun load(ctx: Context): EqProfile {
         val p = Prefs.of(ctx)
@@ -102,7 +110,8 @@ object EqStore {
         return EqProfile(
             gains = gains,
             punch = p.getInt(K_PUNCH, EqProfile.DEFAULT_PUNCH).coerceIn(0, EqProfile.MAX_PUNCH),
-            bypass = p.getBoolean(K_BYPASS, false)
+            bypass = p.getBoolean(K_BYPASS, false),
+            presetName = p.getString(K_PRESET, "平直") ?: "平直"
         )
     }
 
@@ -111,6 +120,7 @@ object EqStore {
             .putString(K_GAINS, profile.gains.joinToString(","))
             .putInt(K_PUNCH, profile.punch)
             .putBoolean(K_BYPASS, profile.bypass)
+            .putString(K_PRESET, profile.presetName)
             .apply()
     }
 }

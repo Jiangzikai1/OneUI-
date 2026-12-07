@@ -159,6 +159,88 @@ object Ui {
         v.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
     }
 
+    /**
+     * 详情页头部：居中大标题 + 下面一行左对齐的返回箭头。
+     * 这是 One UI 8 之后设置页的标准骨架（参考「显示」那一页）。
+     */
+    fun pageHeader(ctx: Context, heading: String, onBack: () -> Unit): LinearLayout {
+        val wrap = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        wrap.addView(Ui.title(ctx, heading, 30f).apply {
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        })
+        val back = Ui.title(ctx, "\u2039", 26f).apply {
+            setTextColor(ctx.getColor(R.color.text_primary))
+            setPadding(0, dp(ctx, 14f), 0, dp(ctx, 6f))
+            isClickable = true
+            setOnClickListener { performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK); onBack() }
+        }
+        wrap.addView(back)
+        wrap.addView(spacer(ctx, 14f))
+        return wrap
+    }
+
+    /**
+     * 分组卡片：一个卡片里放多行，行之间自动加内缩分隔线。
+     * One UI 的设置页是这种「组」的结构，而不是每行一张卡。
+     */
+    class Group(ctx: Context) : LinearLayout(ctx) {
+        init {
+            orientation = VERTICAL
+            background = cardBg(ctx, 24f)
+            elevation = 0f
+            layoutParams = LayoutParams(
+                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(ctx, 14f) }
+        }
+
+        fun addRow(row: View) {
+            if (childCount > 0) addView(divider(context))
+            addView(row)
+        }
+    }
+
+    fun divider(ctx: Context): View = View(ctx).apply {
+        setBackgroundColor(ctx.getColor(R.color.divider))
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, maxOf(1, dp(ctx, 0.5f))
+        ).apply {
+            marginStart = dp(ctx, 18f)
+            marginEnd = dp(ctx, 18f)
+        }
+    }
+
+    /** 组内标准行：左标题（可选副标题），右侧留给你塞箭头/开关 */
+    fun settingRow(ctx: Context, heading: String, subtitle: String? = null): LinearLayout {
+        val row = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(ctx, 18f), dp(ctx, 15f), dp(ctx, 18f), dp(ctx, 15f))
+            minimumHeight = dp(ctx, 56f)
+        }
+        val col = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(title(ctx, heading, 15.5f))
+        if (subtitle != null) {
+            col.addView(title(ctx, subtitle, 12.5f).apply {
+                setTextColor(getColor(ctx, R.color.text_muted))
+                typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+                setPadding(0, dp(ctx, 4f), 0, 0)
+            })
+        }
+        row.addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        return row
+    }
+
+    private fun getColor(ctx: Context, res: Int): Int = ctx.getColor(res)
+
+    /** 右侧的行尾箭头 */
+    fun chevron(ctx: Context): TextView = title(ctx, "\u203a", 20f).apply {
+        setTextColor(ctx.getColor(R.color.text_faint))
+    }
+
     /** 页面顶部内边距：One UI 的标题离状态栏更远一些 */
     fun topInset(ctx: Context, extraDp: Float): Int {
         val id = ctx.resources.getIdentifier("status_bar_height", "dimen", "android")

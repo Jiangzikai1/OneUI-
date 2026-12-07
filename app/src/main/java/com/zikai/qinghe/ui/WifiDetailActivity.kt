@@ -42,48 +42,24 @@ class WifiDetailActivity : BaseActivity() {
 
     private fun showList() {
         val content = page()
-        content.addView(Ui.title(this, "WiFi 账号", 24f).apply {
-            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
-        })
-        content.addView(Ui.title(this, "按 SSID 保存，公司/宿舍走到哪用哪套", 13f).apply {
-            setTextColor(getColor(R.color.text_muted))
-            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
-            setPadding(0, Ui.dp(this@WifiDetailActivity, 8f), 0, 0)
-        })
-        content.addView(Ui.spacer(this, 16f))
+        content.addView(Ui.pageHeader(this, "WiFi 账号") { finish() })
 
         val ssid = NetUtil.ssid(this)
         val accounts = WifiAccounts.loadAll(this)
 
         // 当前网络：一键把现在连着的这个网络加进来
         if (!ssid.isNullOrBlank()) {
-            val card = Ui.card(this)
-            card.orientation = LinearLayout.HORIZONTAL
-            card.gravity = Gravity.CENTER_VERTICAL
-            card.addView(
-                Ui.iconCircle(
-                    ctx = this, iconRes = R.drawable.ic_f_wifi,
-                    bgRes = R.color.switch_on, tintRes = R.color.on_accent
-                )
-            )
-            val texts = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(Ui.dp(this@WifiDetailActivity, 14f), 0, 0, 0)
-            }
-            texts.addView(Ui.title(this, ssid, 16f))
-            val saved = accounts.any { it.key == ssid.trim().lowercase() }
-            texts.addView(Ui.title(this, if (saved) "已保存 · 点击编辑" else "当前已连接 · 点击添加", 12.5f).apply {
-                setTextColor(getColor(R.color.text_muted))
-                typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
-                setPadding(0, Ui.dp(this@WifiDetailActivity, 4f), 0, 0)
-            })
-            card.addView(texts, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            card.setOnClickListener {
-                Ui.tap(card)
-                val exist = accounts.firstOrNull { it.key == ssid.trim().lowercase() }
+            val exist = accounts.firstOrNull { it.key == ssid.trim().lowercase() }
+            val row = Ui.settingRow(this, ssid, if (exist != null) "已保存 · 点击编辑" else "当前已连接 · 点击添加")
+            row.addView(Ui.chevron(this))
+            row.isClickable = true
+            row.setOnClickListener {
+                Ui.tap(row)
                 showEditor(exist ?: WifiAccount(ssid = ssid, security = "open"), existing = exist != null)
             }
-            content.addView(card)
+            val g = Ui.Group(this)
+            g.addRow(row)
+            content.addView(g)
         }
 
         if (accounts.isEmpty()) {
@@ -93,7 +69,38 @@ class WifiDetailActivity : BaseActivity() {
                 setPadding(0, Ui.dp(this@WifiDetailActivity, 34f), 0, 0)
             })
         } else {
-            accounts.forEach { content.addView(accountRow(it)) }
+            val group = Ui.Group(this)
+            accounts.forEach { account ->
+                val ok = account.ready
+                val row = Ui.settingRow(
+                    this,
+                    account.ssid.ifBlank { "任意门户 WiFi" },
+                    buildString {
+                        append(account.login.ifBlank { "未填账号" })
+                        if (account.security == "open") append(" · 开放网络")
+                        if (account.autoConnect) append(" · 自动连接")
+                    }
+                )
+                val dot = View(this).apply {
+                    background = Ui.rounded(
+                        this@WifiDetailActivity,
+                        if (ok) R.color.switch_on else R.color.surface_alt,
+                        999f
+                    )
+                    layoutParams = LinearLayout.LayoutParams(
+                        Ui.dp(this@WifiDetailActivity, 10f), Ui.dp(this@WifiDetailActivity, 10f)
+                    ).apply { marginEnd = Ui.dp(this@WifiDetailActivity, 10f) }
+                }
+                row.addView(dot, 0)
+                row.addView(Ui.chevron(this))
+                row.isClickable = true
+                row.setOnClickListener {
+                    Ui.tap(row)
+                    showEditor(account, existing = true)
+                }
+                group.addRow(row)
+            }
+            content.addView(group)
         }
 
         mount(content)
@@ -145,10 +152,7 @@ class WifiDetailActivity : BaseActivity() {
         var account = original
 
         val content = page()
-        content.addView(Ui.title(this, if (original.ssid.isBlank()) "新增网络" else "编辑网络", 24f).apply {
-            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
-        })
-        content.addView(Ui.spacer(this, 16f))
+        content.addView(Ui.pageHeader(this, if (original.ssid.isBlank()) "新增网络" else "编辑网络") { showList() })
 
         val fSsid = field(content, "SSID（网络名）", original.ssid, InputType.TYPE_CLASS_TEXT)
         val fLogin = field(content, "账号", original.login, InputType.TYPE_CLASS_TEXT)

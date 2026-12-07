@@ -30,6 +30,7 @@ class LogActivity : BaseActivity() {
         render()
         Logs.addListener(listener)
 
+        findViewById<TextView>(R.id.btnBack).setOnClickListener { finish() }
         findViewById<Button>(R.id.btnClear).setOnClickListener {
             Logs.clear()
             render()

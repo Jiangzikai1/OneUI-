@@ -17,7 +17,7 @@ import com.zikai.qinghe.ui.EqActivity
 class SpeakerEqFeature : Feature {
 
     override val id: String = SpeakerEqService.FEATURE_ID
-    override val title: String = "扬声器均衡"
+    override val title: String = "OneUI 均衡器"
     override val summary: String = "10 段 EQ，蓝牙自动回原厂"
     override val iconRes: Int = R.drawable.ic_f_eq
     override val needsBackground: Boolean = true

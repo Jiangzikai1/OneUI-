@@ -109,13 +109,6 @@ class MainActivity : BaseActivity() {
             // 参考图那种"重"靠字重撑起来，sans-serif-medium 会显得发飘
             typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
         })
-        titles.addView(Ui.title(this, "LSP / root 小工具集", 14f).apply {
-            setTextColor(getColor(R.color.text_muted))
-            gravity = Gravity.CENTER
-            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
-            setPadding(0, Ui.dp(this@MainActivity, 12f), 0, 0)
-        })
-
         val badgeRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
