@@ -103,6 +103,7 @@ class Toggle(context: Context) : View(context) {
 
     override fun performClick(): Boolean {
         if (!isEnabled) return false
+        performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
         isChecked = !isChecked
         return super.performClick()
     }

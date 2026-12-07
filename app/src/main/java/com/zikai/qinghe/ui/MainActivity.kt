@@ -93,7 +93,7 @@ class MainActivity : BaseActivity() {
     private fun buildLayout(): View {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(Ui.dp(this@MainActivity, 18f), Ui.topInset(this@MainActivity, 104f),
+            setPadding(Ui.dp(this@MainActivity, 18f), Ui.topInset(this@MainActivity, 208f),
                 Ui.dp(this@MainActivity, 18f), Ui.dp(this@MainActivity, 28f))
             setBackgroundColor(getColor(R.color.bg))
         }
@@ -139,7 +139,7 @@ class MainActivity : BaseActivity() {
         titles.addView(badgeRow)
         content.addView(titles)
 
-        content.addView(Ui.spacer(this, 52f))
+        content.addView(Ui.spacer(this, 104f))
 
         listFeatures = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         content.addView(listFeatures)
@@ -166,7 +166,10 @@ class MainActivity : BaseActivity() {
         val card = Ui.card(this)
         card.orientation = LinearLayout.HORIZONTAL
         card.gravity = Gravity.CENTER_VERTICAL
-        card.setOnClickListener { showOtherSheet() }
+        card.setOnClickListener {
+            Ui.tap(card)
+            showOtherSheet()
+        }
 
         card.addView(
             Ui.iconCircle(
@@ -314,8 +317,15 @@ class MainActivity : BaseActivity() {
 
             val open = if (ok) feature.detailIntent(this) else null
             when {
-                open != null -> card.setOnClickListener { startActivity(open); Unit }
-                !ok -> card.setOnClickListener { toastWhy(feature) }
+                open != null -> card.setOnClickListener {
+                    Ui.tap(card)
+                    startActivity(open)
+                    Unit
+                }
+                !ok -> card.setOnClickListener {
+                    Ui.tap(card)
+                    toastWhy(feature)
+                }
             }
             listFeatures.addView(card)
         }

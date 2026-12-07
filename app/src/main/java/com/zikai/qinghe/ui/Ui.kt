@@ -150,6 +150,15 @@ object Ui {
         gravity = Gravity.CENTER_VERTICAL
     }
 
+    /**
+     * 点按反馈：CONTEXT_CLICK 是系统给"列表项/开关"用的那一档，
+     * 比 KEYBOARD_TAP 更轻，比 LONG_PRESS 更短，符合 One UI 的手感。
+     * 用户在系统设置里关掉"触摸震动"时，performHapticFeedback 会自动不生效。
+     */
+    fun tap(v: View) {
+        v.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
+    }
+
     /** 页面顶部内边距：One UI 的标题离状态栏更远一些 */
     fun topInset(ctx: Context, extraDp: Float): Int {
         val id = ctx.resources.getIdentifier("status_bar_height", "dimen", "android")

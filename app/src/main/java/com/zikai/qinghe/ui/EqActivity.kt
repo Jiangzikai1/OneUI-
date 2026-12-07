@@ -65,6 +65,7 @@ class EqActivity : BaseActivity() {
                     LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { marginEnd = Ui.dp(this@EqActivity, 6f) }
                 setOnClickListener {
+                    Ui.tap(this)
                     profile = profile.withPreset(preset)
                     syncBars()
                     persist()
@@ -145,6 +146,7 @@ class EqActivity : BaseActivity() {
             setPadding(Ui.dp(this@EqActivity, 14f), Ui.dp(this@EqActivity, 15f),
                 Ui.dp(this@EqActivity, 14f), Ui.dp(this@EqActivity, 15f))
             setOnClickListener {
+                Ui.tap(this)
                 profile = profile.withPreset(EqProfile.PRESETS[0])
                 syncBars()
                 persist()
@@ -232,7 +234,9 @@ class EqActivity : BaseActivity() {
             setPadding(0, Ui.dp(this@EqActivity, 6f), 0, 0)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) = onChange(p)
-                override fun onStartTrackingTouch(sb: SeekBar?) = Unit
+                override fun onStartTrackingTouch(sb: SeekBar?) {
+                    sb?.let { Ui.tap(it) }
+                }
                 override fun onStopTrackingTouch(sb: SeekBar?) = onCommit(sb?.progress ?: initial)
             })
         }
