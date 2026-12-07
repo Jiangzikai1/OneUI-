@@ -36,6 +36,7 @@ import com.zikai.qinghe.features.wifi.WifiAutoLoginService
 class MainActivity : BaseActivity() {
 
     private lateinit var tvBadge: View
+    private lateinit var tvActivation: TextView
     private lateinit var tvStatusLine: TextView
     private lateinit var tvVersion: TextView
     private lateinit var listFeatures: LinearLayout
@@ -92,13 +93,12 @@ class MainActivity : BaseActivity() {
     private fun buildLayout(): View {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(Ui.dp(this@MainActivity, 18f), Ui.topInset(this@MainActivity, 84f),
+            setPadding(Ui.dp(this@MainActivity, 18f), Ui.topInset(this@MainActivity, 104f),
                 Ui.dp(this@MainActivity, 18f), Ui.dp(this@MainActivity, 28f))
             setBackgroundColor(getColor(R.color.bg))
         }
 
-        // 标题区：One UI 首页是居中大标题，不用左对齐的"应用名 + 状态"
-        val header = FrameLayout(this)
+        // 标题区：居中大标题 + 副标题 + 下面一行激活状态小字（原来挂在右上角，破坏了整块留白）
         val titles = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
@@ -115,22 +115,31 @@ class MainActivity : BaseActivity() {
             typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
             setPadding(0, Ui.dp(this@MainActivity, 12f), 0, 0)
         })
-        header.addView(titles)
 
-        // 右上角的圆点：绿=已激活（root 可用），灰=未激活
-        tvBadge = View(this).apply {
-            layoutParams = FrameLayout.LayoutParams(
-                Ui.dp(this@MainActivity, 8f), Ui.dp(this@MainActivity, 8f),
-                Gravity.TOP or Gravity.END
-            ).apply {
-                topMargin = Ui.dp(this@MainActivity, 8f)
-                marginEnd = Ui.dp(this@MainActivity, 2f)
-            }
+        val badgeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, Ui.dp(this@MainActivity, 16f), 0, 0)
         }
-        header.addView(tvBadge)
-        content.addView(header)
+        tvBadge = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(getColor(R.color.text_faint))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                Ui.dp(this@MainActivity, 6f), Ui.dp(this@MainActivity, 6f)
+            ).apply { marginEnd = Ui.dp(this@MainActivity, 6f) }
+        }
+        badgeRow.addView(tvBadge)
+        tvActivation = Ui.title(this, "未激活", 11.5f).apply {
+            setTextColor(getColor(R.color.text_muted))
+            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
+        }
+        badgeRow.addView(tvActivation)
+        titles.addView(badgeRow)
+        content.addView(titles)
 
-        content.addView(Ui.spacer(this, 40f))
+        content.addView(Ui.spacer(this, 52f))
 
         listFeatures = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         content.addView(listFeatures)
@@ -360,21 +369,13 @@ class MainActivity : BaseActivity() {
         }.start()
     }
 
-    /** 右上角只有一个圆点：已激活是绿点（带淡绿光晕），未激活是灰点 */
+    /** 标题下方的激活状态：绿点 + "已激活"，灰点 + "未激活" */
     private fun applyBadge(root: Boolean) {
-        val outer = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(getColor(if (root) R.color.online_soft else R.color.surface_alt))
-        }
-        val inner = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(getColor(if (root) R.color.online else R.color.text_faint))
-        }
-        val layered = android.graphics.drawable.LayerDrawable(arrayOf(outer, inner))
-        val inset = Ui.dp(this, 2f)
-        layered.setLayerInset(1, inset, inset, inset, inset)
-        tvBadge.background = layered
-        tvBadge.visibility = View.VISIBLE
+        (tvBadge.background as? GradientDrawable)?.setColor(
+            getColor(if (root) R.color.online else R.color.text_faint)
+        )
+        tvActivation.text = if (root) "已激活" else "未激活"
+        tvActivation.setTextColor(getColor(if (root) R.color.online else R.color.text_muted))
     }
 
     private fun diagnoseRoot() {
