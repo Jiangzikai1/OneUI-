@@ -69,8 +69,12 @@ class PortalClient(private val ctx: Context) {
         bindWifi(network) { detectBlocking(network, quick) }
     }
 
-    suspend fun login(network: Network? = null, probe: Probe? = null): Result = withContext(Dispatchers.IO) {
-        bindWifi(network) { loginBlocking(network, probe) }
+    suspend fun login(
+        network: Network? = null,
+        probe: Probe? = null,
+        account: WifiAccount? = null
+    ): Result = withContext(Dispatchers.IO) {
+        bindWifi(network) { loginBlocking(network, probe, account) }
     }
 
     suspend fun logout(network: Network? = null): Result = withContext(Dispatchers.IO) {
@@ -153,9 +157,15 @@ class PortalClient(private val ctx: Context) {
         return Probe(false, gw?.let { "http://$it/" }, gw, steps, portalSeen = null)
     }
 
-    private fun loginBlocking(network: Network?, probeArg: Probe? = null): Result {
-        val profile = ProfileStore.load(ctx) ?: return Result(false, "尚未保存账号密码")
-        if (profile.login.isBlank() || profile.password.isBlank()) {
+    private fun loginBlocking(
+        network: Network?,
+        probeArg: Probe? = null,
+        accountArg: WifiAccount? = null
+    ): Result {
+        // 优先用调用方按 SSID 选好的那套账号；兜底再按当前 SSID 匹配一次
+        val account = accountArg ?: WifiAccounts.match(ctx, NetUtil.ssid(ctx))
+            ?: return Result(false, "这套 WiFi 还没保存账号")
+        if (account.login.isBlank() || account.password.isBlank()) {
             return Result(false, "账号或密码为空")
         }
 
@@ -199,9 +209,9 @@ class PortalClient(private val ctx: Context) {
         val action = resolve(base, form.action)
 
         val fields = form.fields
-        fields[userField] = profile.login
-        fields[pwdField] = profile.password
-        if (fields.containsKey("chkRemember")) fields["chkRemember"] = if (profile.remember) "1" else "0"
+        fields[userField] = account.login
+        fields[pwdField] = account.password
+        if (fields.containsKey("chkRemember")) fields["chkRemember"] = "1"
         if (fields.containsKey("btnLogin")) fields["btnLogin"] = "Login"
         if (fields.containsKey("reqCheck")) fields["reqCheck"] = "false"
         // 模板变量兜底（极少数情况门户会返回未渲染的 %requrl）

@@ -41,6 +41,9 @@ class WifiAutoLoginService : Service() {
     private var callback: ConnectivityManager.NetworkCallback? = null
     private var heartbeat: Job? = null
 
+    /** 上次尝试"主动连网"的时间，避免反复调 shell */
+    private var lastConnectTryAt = 0L
+
     @Volatile
     private var wifiNetwork: Network? = null
     private var attempts = 0
@@ -67,7 +70,10 @@ class WifiAutoLoginService : Service() {
     private val screenOnReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action != Intent.ACTION_SCREEN_ON) return
-            scope.launch { attempt("亮屏检查", full = true) }
+            scope.launch {
+                attempt("亮屏检查", full = true)
+                tryAutoConnect(NetUtil.ssid(this@WifiAutoLoginService), reason = "亮屏")
+            }
         }
     }
 
@@ -147,6 +153,7 @@ class WifiAutoLoginService : Service() {
                     lastOkAt = 0
                     backoffUntil = 0
                     setEvent("WiFi 已断开")
+                    scope.launch { tryAutoConnect(null, reason = "断开后重连") }
                 }
             }
         }
@@ -160,7 +167,12 @@ class WifiAutoLoginService : Service() {
             var idleTicks = 0
             while (isActive) {
                 delay(HEARTBEAT_MS)
-                val net = wifiNetwork ?: NetUtil.wifiNetwork(cm) ?: continue
+                val net = wifiNetwork ?: NetUtil.wifiNetwork(cm)
+                if (net == null) {
+                    // 完全没有 WiFi：看看配置里有没有该主动去连的网络
+                    tryAutoConnect(NetUtil.ssid(this@WifiAutoLoginService), reason = "心跳发现未联网")
+                    continue
+                }
                 wifiNetwork = net
 
                 if (needsFullProbe(net)) {
@@ -223,9 +235,11 @@ class WifiAutoLoginService : Service() {
             lastAttemptAt = now
 
             val ssid = NetUtil.ssid(this)
-            val profile = ProfileStore.match(this, ssid)
-            if (profile == null) {
-                setEvent("未配置账号（当前 ${ssid ?: "任意 WiFi"}）", notify = false)
+            val account = WifiAccounts.match(this, ssid)
+            if (account == null) {
+                setEvent("未配置账号（当前 ${ssid ?: "未知 WiFi"}）", notify = false)
+                // 没账号也别闲着：如果这个网络在"自动连接"名单里，先把网连上
+                tryAutoConnect(ssid, reason = "无账号兜底")
                 return
             }
 
@@ -281,7 +295,7 @@ class WifiAutoLoginService : Service() {
             if (attempts == 0) {
                 Logs.i("wifi", "检测到认证门户 ${probe.portalUrl ?: "<网关>"}（触发：$reason）")
             }
-            val result = client.login(net, probe)
+            val result = client.login(net, probe, account)
             if (result.ok) {
                 attempts = 0
                 lastOkAt = now
@@ -304,6 +318,35 @@ class WifiAutoLoginService : Service() {
     }
 
     /** 指数退避：1→2→4→8→15 分钟封顶，再加 0~30s 抖动错开两台设备的重试时刻 */
+    /**
+     * 主动连网：只处理配置里勾了"自动连接"的网络，且 60 秒内不重复尝试。
+     * 当前已连着别的可用 WiFi 时不插一脚 —— 不抢用户正在用的网。
+     */
+    private fun tryAutoConnect(currentSsid: String?, reason: String) {
+        if (!RootShell.isAvailable()) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastConnectTryAt < CONNECT_INTERVAL_MS) return
+
+        val targets = WifiAccounts.autoConnectTargets(this)
+        if (targets.isEmpty()) return
+
+        // 已经连在目标网络（或任意一个已配置网络）上，就不用连
+        val connectedElsewhere = !currentSsid.isNullOrBlank() &&
+            (targets.any { it.key == currentSsid.trim().lowercase() } ||
+                NetUtil.wifiNetwork(cm) != null)
+        if (connectedElsewhere) return
+
+        lastConnectTryAt = now
+        targets.forEach { target ->
+            if (!WifiConnector.visible(this, target.ssid)) return@forEach
+            Logs.i("wifi", "自动连接触发（$reason）：${target.ssid}")
+            if (WifiConnector.connect(target)) {
+                setEvent("正在连接 ${target.ssid}", notify = true)
+                return
+            }
+        }
+    }
+
     private fun backoffMs(n: Int): Long {
         val base = BACKOFF_BASE_MS shl (minOf(n - 1, 5))
         val capped = minOf(base, BACKOFF_MAX_MS)
@@ -325,6 +368,9 @@ class WifiAutoLoginService : Service() {
          * 门户会话通常能撑几十分钟，120 秒足够及时，也大幅降低互踢概率。
          */
         private const val HEARTBEAT_MS = 120_000L
+
+        /** 主动连网的最小间隔 */
+        private const val CONNECT_INTERVAL_MS = 60_000L
 
         /**
          * 系统一直说"已验证"时，每隔多少次心跳做一次完整兜底探测。
