@@ -75,9 +75,14 @@ object Ui {
      * 图标底盘。新版 One UI 已经不用正圆，改成 squircle（圆角方形），
      * 44dp 的方块配 15dp 圆角，视觉上更"软"也更接近系统图标。
      */
-    fun iconCircle(ctx: Context, iconRes: Int, tintRes: Int = R.color.switch_on): FrameLayout =
+    fun iconCircle(
+        ctx: Context,
+        iconRes: Int,
+        bgRes: Int = R.color.surface_alt,
+        tintRes: Int = R.color.on_accent
+    ): FrameLayout =
         FrameLayout(ctx).apply {
-            background = rounded(ctx, R.color.surface_alt, 15f)
+            background = rounded(ctx, bgRes, 15f)
             layoutParams = LinearLayout.LayoutParams(dp(ctx, 46f), dp(ctx, 46f))
             addView(ImageView(ctx).apply {
                 setImageResource(iconRes)

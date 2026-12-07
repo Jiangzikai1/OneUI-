@@ -1,7 +1,6 @@
 package com.zikai.qinghe.ui
 
 import android.Manifest
-import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -34,7 +33,7 @@ import com.zikai.qinghe.features.wifi.WifiAutoLoginService
  * 全是代码构建，不用 XML：这些控件全靠主题色和圆角参数驱动，
  * 写死在布局里反而要在两套 values 里同步维护。
  */
-class MainActivity : Activity() {
+class MainActivity : BaseActivity() {
 
     private lateinit var tvBadge: View
     private lateinit var tvStatusLine: TextView
@@ -93,7 +92,7 @@ class MainActivity : Activity() {
     private fun buildLayout(): View {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(Ui.dp(this@MainActivity, 18f), Ui.topInset(this@MainActivity, 30f),
+            setPadding(Ui.dp(this@MainActivity, 18f), Ui.topInset(this@MainActivity, 58f),
                 Ui.dp(this@MainActivity, 18f), Ui.dp(this@MainActivity, 28f))
             setBackgroundColor(getColor(R.color.bg))
         }
@@ -105,15 +104,16 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(Ui.dp(this@MainActivity, 12f), 0, Ui.dp(this@MainActivity, 12f), 0)
         }
-        titles.addView(Ui.title(this, "OneUI 轻盒", 32f).apply {
+        titles.addView(Ui.title(this, "OneUI 轻盒", 34f).apply {
             gravity = Gravity.CENTER
-            letterSpacing = 0.01f
+            // 参考图那种"重"靠字重撑起来，sans-serif-medium 会显得发飘
+            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
         })
-        titles.addView(Ui.title(this, "LSP / root 小工具集", 13.5f).apply {
+        titles.addView(Ui.title(this, "LSP / root 小工具集", 14f).apply {
             setTextColor(getColor(R.color.text_muted))
             gravity = Gravity.CENTER
             typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
-            setPadding(0, Ui.dp(this@MainActivity, 9f), 0, 0)
+            setPadding(0, Ui.dp(this@MainActivity, 12f), 0, 0)
         })
         header.addView(titles)
 
@@ -130,7 +130,7 @@ class MainActivity : Activity() {
         header.addView(tvBadge)
         content.addView(header)
 
-        content.addView(Ui.spacer(this, 30f))
+        content.addView(Ui.spacer(this, 44f))
 
         listFeatures = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         content.addView(listFeatures)
@@ -138,19 +138,11 @@ class MainActivity : Activity() {
         // 「设置」入口：诊断 / 日志 / 通知收在一张卡的弹窗里，首页保持干净
         content.addView(otherCard())
 
-        tvStatusLine = Ui.title(this, "", 11f).apply {
-            setTextColor(getColor(R.color.text_muted))
-            gravity = Gravity.CENTER
-            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
-            setPadding(0, Ui.dp(this@MainActivity, 12f), 0, 0)
-        }
-        content.addView(tvStatusLine)
-
         tvVersion = Ui.title(this, "", 11f).apply {
             setTextColor(getColor(R.color.text_faint))
             gravity = Gravity.CENTER
             typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
-            setPadding(0, Ui.dp(this@MainActivity, 6f), 0, 0)
+            setPadding(0, Ui.dp(this@MainActivity, 26f), 0, 0)
         }
         content.addView(tvVersion)
 
@@ -162,35 +154,60 @@ class MainActivity : Activity() {
     }
 
     private fun otherCard(): LinearLayout {
-        val card = Ui.card(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setOnClickListener { showOtherSheet() }
-        }
-        card.addView(Ui.iconCircle(this, R.drawable.ic_f_gear, R.color.text_secondary))
-        val texts = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(Ui.dp(this@MainActivity, 14f), 0, 0, 0)
-        }
+        val card = Ui.card(this)
+        card.orientation = LinearLayout.HORIZONTAL
+        card.gravity = Gravity.CENTER_VERTICAL
+        card.setOnClickListener { showOtherSheet() }
+
+        card.addView(
+            Ui.iconCircle(
+                ctx = this,
+                iconRes = R.drawable.ic_f_gear,
+                bgRes = R.color.surface_alt,
+                tintRes = R.color.text_primary
+            )
+        )
+
+        val texts = LinearLayout(this)
+        texts.orientation = LinearLayout.VERTICAL
+        texts.setPadding(Ui.dp(this, 14f), 0, 0, 0)
         texts.addView(Ui.title(this, "设置", 17f))
-        texts.addView(Ui.title(this, "Root 诊断 · 运行日志 · 后台通知", 12.5f).apply {
-            setTextColor(getColor(R.color.text_muted))
-            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
-            setPadding(0, Ui.dp(this@MainActivity, 4f), 0, 0)
-        })
+
+        val status = Ui.title(this, "Root 诊断 · 运行日志 · 后台通知", 12.5f)
+        status.setTextColor(getColor(R.color.text_muted))
+        status.typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
+        status.setPadding(0, Ui.dp(this, 4f), 0, 0)
+        status.maxLines = 1
+        status.ellipsize = android.text.TextUtils.TruncateAt.END
+        tvStatusLine = status
+        texts.addView(status)
+
         card.addView(texts, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        card.addView(Ui.title(this, "›", 20f).apply { setTextColor(getColor(R.color.text_faint)) })
+
+        val chevron = Ui.title(this, "\u203a", 20f)
+        chevron.setTextColor(getColor(R.color.text_faint))
+        card.addView(chevron)
         return card
     }
 
     private fun showOtherSheet() {
-        val items = arrayOf("Root 诊断", "运行日志", "隐藏后台通知")
+        val dark = com.zikai.qinghe.core.AppTheme.isForceDark(this)
+        val items = arrayOf(
+            "始终深色：" + (if (dark) "开" else "关"),
+            "Root 诊断",
+            "运行日志",
+            "隐藏后台通知"
+        )
         AlertDialog.Builder(this)
             .setItems(items) { _, which ->
                 when (which) {
-                    0 -> diagnoseRoot()
-                    1 -> startActivity(Intent(this, LogActivity::class.java))
-                    2 -> runCatching {
+                    0 -> {
+                        com.zikai.qinghe.core.AppTheme.setForceDark(this, !dark)
+                        recreate()
+                    }
+                    1 -> diagnoseRoot()
+                    2 -> startActivity(Intent(this, LogActivity::class.java))
+                    3 -> runCatching {
                         startActivity(NotificationHelper.channelSettings(this))
                         UiFeedback.toast("把「后台运行」关掉即可，功能不受影响")
                     }.onFailure { UiFeedback.toast("无法打开通知设置") }
@@ -237,11 +254,13 @@ class MainActivity : Activity() {
                 alpha = if (ok) 1f else 0.45f
             }
 
+            // 开启时蓝底白图标，关闭时灰底白图标 —— 参考图就是这个逻辑
             card.addView(
                 Ui.iconCircle(
-                    this,
-                    if (feature.iconRes != 0) feature.iconRes else R.drawable.ic_f_gear,
-                    if (enabled && ok) R.color.switch_on else R.color.text_secondary
+                    ctx = this,
+                    iconRes = if (feature.iconRes != 0) feature.iconRes else R.drawable.ic_f_gear,
+                    bgRes = if (enabled && ok) R.color.switch_on else R.color.surface_alt,
+                    tintRes = if (enabled && ok) R.color.on_accent else R.color.text_primary
                 )
             )
 
@@ -249,7 +268,10 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.VERTICAL
                 setPadding(Ui.dp(this@MainActivity, 14f), 0, Ui.dp(this@MainActivity, 10f), 0)
             }
-            texts.addView(Ui.title(this, feature.title, 17f))
+            texts.addView(Ui.title(this, feature.title, 17f).apply {
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            })
 
             val sub = Ui.title(this, subTextOf(feature), 12.5f).apply {
                 setTextColor(getColor(if (ok) R.color.text_muted else R.color.text_faint))
@@ -323,14 +345,13 @@ class MainActivity : Activity() {
             val ssid = NetUtil.ssid(this)
             val running = WifiAutoLoginService.running
             val lspText = LspState.describe(this)
-            val line = "LSP $lspText · 服务 ${if (running) "运行中" else "未运行"} · WiFi ${ssid ?: "未知"}"
-            val last = WifiAutoLoginService.lastEvent
+            val line = "LSP $lspText · WiFi ${ssid ?: "未知"}" + if (running) " · 服务运行中" else ""
             ui.post {
                 val activationChanged = rootOk != root || lspOk != lsp
                 rootOk = root
                 lspOk = lsp
-                tvStatusLine.text = line
-                tvVersion.text = "OneUI 轻盒 · ${versionName()} · $last"
+                tvStatusLine.text = line.take(40)
+                tvVersion.text = "OneUI 轻盒 · ${versionName()}"
                 applyBadge(root)
                 if (activationChanged) renderFeatures() else refreshAllCards()
             }

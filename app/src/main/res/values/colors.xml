@@ -17,5 +17,6 @@
     <color name="warn">#B7791F</color>
     <color name="divider">#E6E7EA</color>
     <!-- One UI 的卡片不用描边，这里留透明灰度给旧代码兜底 -->
+    <color name="on_accent">#FFFFFF</color>
     <color name="hairline">#00000000</color>
 </resources>

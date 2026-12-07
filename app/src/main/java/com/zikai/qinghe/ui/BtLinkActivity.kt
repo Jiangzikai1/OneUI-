@@ -1,7 +1,6 @@
 package com.zikai.qinghe.ui
 
 import android.Manifest
-import android.app.Activity
 import android.app.AlertDialog
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
@@ -20,7 +19,7 @@ import com.zikai.qinghe.features.btlink.BtLinkStore
 /**
  * 蓝牙联动配置，只有三项：选设备、看目标应用、保存。
  */
-class BtLinkActivity : Activity() {
+class BtLinkActivity : BaseActivity() {
 
     private lateinit var tvDevice: TextView
     private lateinit var etPkg: EditText

@@ -1,6 +1,5 @@
 package com.zikai.qinghe.ui
 
-import android.app.Activity
 import android.net.ConnectivityManager
 import android.os.Bundle
 import android.os.Handler
@@ -26,7 +25,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
-class WifiDetailActivity : Activity() {
+class WifiDetailActivity : BaseActivity() {
 
     private lateinit var tvCurrent: TextView
     private lateinit var etSsid: EditText

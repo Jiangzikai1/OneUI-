@@ -16,5 +16,6 @@
     <color name="danger">#E2685C</color>
     <color name="warn">#D6A144</color>
     <color name="divider">#2C2C2F</color>
+    <color name="on_accent">#FFFFFF</color>
     <color name="hairline">#00000000</color>
 </resources>

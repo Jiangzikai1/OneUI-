@@ -1,6 +1,5 @@
 package com.zikai.qinghe.ui
 
-import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.os.Bundle
@@ -11,7 +10,7 @@ import android.widget.Toast
 import com.zikai.qinghe.R
 import com.zikai.qinghe.core.Logs
 
-class LogActivity : Activity() {
+class LogActivity : BaseActivity() {
 
     private lateinit var tvLog: TextView
     private lateinit var scroll: ScrollView

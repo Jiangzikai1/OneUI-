@@ -1,6 +1,5 @@
 package com.zikai.qinghe.ui
 
-import android.app.Activity
 import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.os.Bundle
@@ -23,7 +22,7 @@ import com.zikai.qinghe.features.eq.SpeakerEqService
  * 布局顺序刻意写成「低频在上、高频在下」，并在上面写清楚方向，避免"哪边是高"的歧义。
  * 每个频点标了区域名（超低/低音/中/高音），不用记数字也能找到要动的那一段。
  */
-class EqActivity : Activity() {
+class EqActivity : BaseActivity() {
 
     private var profile = EqProfile()
     private lateinit var tvStatus: TextView
@@ -286,7 +285,7 @@ class EqActivity : Activity() {
     private fun topBase(): Int {
         val id = resources.getIdentifier("status_bar_height", "dimen", "android")
         val statusBar = if (id > 0) resources.getDimensionPixelSize(id) else Ui.dp(this, 24f)
-        return statusBar + Ui.dp(this, 18f)
+        return statusBar + Ui.dp(this, 26f)
     }
 
     companion object {
