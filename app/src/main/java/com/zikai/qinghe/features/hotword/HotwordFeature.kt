@@ -223,7 +223,7 @@ class HotwordFeature : com.zikai.qinghe.core.Feature {
     override val id: String = "hotword"
     override val title: String = "Hey Google 热词"
     override val summary: String =
-        "对应 s24_google_hotword：privapp 权限 + 助手绑定 + Zygisk 原生灭屏唤醒，本页会逐项检查环境"
+        "灭屏唤醒需 Zygisk 模块"
     override val iconRes: Int = R.drawable.ic_f_mic
     override val requiresRoot: Boolean = true
 

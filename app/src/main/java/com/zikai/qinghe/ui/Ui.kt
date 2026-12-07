@@ -43,14 +43,14 @@ object Ui {
 
     fun card(ctx: Context): LinearLayout = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(ctx, 20f), dp(ctx, 18f), dp(ctx, 20f), dp(ctx, 18f))
+        setPadding(dp(ctx, 18f), dp(ctx, 14f), dp(ctx, 18f), dp(ctx, 14f))
         background = cardBg(ctx)
         // One UI 不叠阴影：大圆角外侧的阴影会糊出一圈脏边
         elevation = 0f
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { bottomMargin = dp(ctx, 12f) }
+        ).apply { bottomMargin = dp(ctx, 10f) }
     }
 
     fun row(ctx: Context): LinearLayout = LinearLayout(ctx).apply {
@@ -72,8 +72,8 @@ object Ui {
     }
 
     /**
-     * 图标底盘。新版 One UI 已经不用正圆，改成 squircle（圆角方形），
-     * 44dp 的方块配 15dp 圆角，视觉上更"软"也更接近系统图标。
+     * 图标底盘：正圆（参考图就是正圆，圆角方会显得"新潮"但不是这个味道）。
+     * 未激活时加一圈极淡描边，深色底上才不至于糊成一团。
      */
     fun iconCircle(
         ctx: Context,
@@ -82,7 +82,13 @@ object Ui {
         tintRes: Int = R.color.on_accent
     ): FrameLayout =
         FrameLayout(ctx).apply {
-            background = rounded(ctx, bgRes, 15f)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(ctx.getColor(bgRes))
+                if (bgRes == R.color.surface_alt) {
+                    setStroke(maxOf(1, dp(ctx, 0.8f)), ctx.getColor(R.color.divider))
+                }
+            }
             layoutParams = LinearLayout.LayoutParams(dp(ctx, 46f), dp(ctx, 46f))
             addView(ImageView(ctx).apply {
                 setImageResource(iconRes)

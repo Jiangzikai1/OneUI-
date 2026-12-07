@@ -17,7 +17,7 @@ class WifiAutoLoginFeature : Feature {
 
     override val id: String = "wifi_autologin"
     override val title: String = "WiFi 自动登录"
-    override val summary: String = "连上需要网页认证的 WiFi 后，自动识别门户地址并用保存的账号密码静默登录"
+    override val summary: String = "连上门户 WiFi 后自动静默登录"
     override val iconRes: Int = R.drawable.ic_f_wifi
     override val requiresRoot: Boolean = false
 

@@ -13,7 +13,7 @@ class CmcRouteFeature : Feature {
 
     override val id: String = "cmc_route"
     override val title: String = "跨设备通话"
-    override val summary: String = "对应 s24_cmc_push_route：把 Samsung Push 的 broker 连接转到本机 relay，港版/国行混刷后恢复跨设备接打电话"
+    override val summary: String = "港版/国行混刷后恢复通话"
     override val iconRes: Int = R.drawable.ic_f_call
     override val requiresRoot: Boolean = true
 

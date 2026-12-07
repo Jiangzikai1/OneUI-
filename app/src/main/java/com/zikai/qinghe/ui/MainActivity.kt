@@ -92,7 +92,7 @@ class MainActivity : BaseActivity() {
     private fun buildLayout(): View {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(Ui.dp(this@MainActivity, 18f), Ui.topInset(this@MainActivity, 58f),
+            setPadding(Ui.dp(this@MainActivity, 18f), Ui.topInset(this@MainActivity, 84f),
                 Ui.dp(this@MainActivity, 18f), Ui.dp(this@MainActivity, 28f))
             setBackgroundColor(getColor(R.color.bg))
         }
@@ -104,7 +104,7 @@ class MainActivity : BaseActivity() {
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(Ui.dp(this@MainActivity, 12f), 0, Ui.dp(this@MainActivity, 12f), 0)
         }
-        titles.addView(Ui.title(this, "OneUI 轻盒", 34f).apply {
+        titles.addView(Ui.title(this, "OneUI 轻盒", 32f).apply {
             gravity = Gravity.CENTER
             // 参考图那种"重"靠字重撑起来，sans-serif-medium 会显得发飘
             typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
@@ -130,7 +130,7 @@ class MainActivity : BaseActivity() {
         header.addView(tvBadge)
         content.addView(header)
 
-        content.addView(Ui.spacer(this, 44f))
+        content.addView(Ui.spacer(this, 40f))
 
         listFeatures = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         content.addView(listFeatures)
@@ -320,7 +320,7 @@ class MainActivity : BaseActivity() {
         val live = runCatching { feature.liveStatus(FeatureManager.context()) }.getOrDefault("")
         return when {
             !ok -> needText(feature).ifBlank { feature.summary }
-            enabled && live.isNotBlank() -> live.lineSequence().first()
+            enabled && live.isNotBlank() -> live.lineSequence().first().take(15)
             else -> feature.summary
         }.take(52)
     }
@@ -345,12 +345,14 @@ class MainActivity : BaseActivity() {
             val ssid = NetUtil.ssid(this)
             val running = WifiAutoLoginService.running
             val lspText = LspState.describe(this)
-            val line = "LSP $lspText · WiFi ${ssid ?: "未知"}" + if (running) " · 服务运行中" else ""
+            // 设置卡的副标题只放"一句话状态"，太长就截断，避免出现省略号
+            val lspShort = lspText.substringBefore("（")
+            val line = "LSP $lspShort" + (ssid?.takeIf { it.isNotBlank() }?.let { " · ${it.take(12)}" } ?: "")
             ui.post {
                 val activationChanged = rootOk != root || lspOk != lsp
                 rootOk = root
                 lspOk = lsp
-                tvStatusLine.text = line.take(40)
+                tvStatusLine.text = line.take(20)
                 tvVersion.text = "OneUI 轻盒 · ${versionName()}"
                 applyBadge(root)
                 if (activationChanged) renderFeatures() else refreshAllCards()
