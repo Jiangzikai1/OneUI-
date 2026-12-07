@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  主题图标（Android 13+ 单色层）：系统只取 alpha 再统一染色，
+  所以这里不能用"白色挖空"的写法，改成断开的滑杆 + 实心滑块。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M37,26 H71 A16,16 0 0 1 87,42 V66 A16,16 0 0 1 71,82 H37 A16,16 0 0 1 21,66 V42 A16,16 0 0 1 37,26 Z"
+        android:strokeColor="#000000"
+        android:strokeWidth="5.5"
+        android:strokeLineJoin="round" />
+
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M37,54 H55"
+        android:strokeColor="#000000"
+        android:strokeLineCap="round"
+        android:strokeWidth="5.5" />
+
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M71,54 H73"
+        android:strokeColor="#000000"
+        android:strokeLineCap="round"
+        android:strokeWidth="5.5" />
+
+    <path
+        android:fillColor="#000000"
+        android:pathData="M63,54 m-7,0 a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0" />
+</vector>

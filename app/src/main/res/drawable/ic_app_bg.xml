@@ -1,10 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 图标背景：深绿到亮绿的斜向渐变，圆形/方圆遮罩下都不显脏 -->
+<!-- 图标背景：纯白。配蓝色描边的图形，在深浅壁纸上都干净 -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
-    <gradient
-        android:angle="135"
-        android:endColor="#0B6B3A"
-        android:startColor="#35C27C"
-        android:type="linear" />
+    <solid android:color="#FFFFFF" />
 </shape>

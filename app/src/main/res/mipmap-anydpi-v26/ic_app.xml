@@ -3,5 +3,5 @@
     <background android:drawable="@drawable/ic_app_bg" />
     <foreground android:drawable="@drawable/ic_app_fg" />
     <!-- Android 13+ 主题图标：系统按壁纸取色，这里用前景图形当遮罩 -->
-    <monochrome android:drawable="@drawable/ic_app_fg" />
+    <monochrome android:drawable="@drawable/ic_app_mono" />
 </adaptive-icon>
