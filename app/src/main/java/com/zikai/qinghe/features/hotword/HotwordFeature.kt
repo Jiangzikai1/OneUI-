@@ -1,6 +1,7 @@
 package com.zikai.qinghe.features.hotword
 
 import android.os.SystemClock
+import com.zikai.qinghe.R
 import com.zikai.qinghe.core.Logs
 import com.zikai.qinghe.core.RootShell
 
@@ -223,6 +224,7 @@ class HotwordFeature : com.zikai.qinghe.core.Feature {
     override val title: String = "Hey Google 热词（国行开启）"
     override val summary: String =
         "对应 s24_google_hotword：privapp 权限 + 助手绑定 + Zygisk 原生灭屏唤醒，本页会逐项检查环境"
+    override val iconRes: Int = R.drawable.ic_f_mic
     override val requiresRoot: Boolean = true
 
     override fun onEnable(ctx: com.zikai.qinghe.core.FeatureContext) {

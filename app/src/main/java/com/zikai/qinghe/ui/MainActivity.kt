@@ -2,16 +2,19 @@ package com.zikai.qinghe.ui
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.LayerDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.Gravity
 import android.view.View
+import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.zikai.qinghe.R
@@ -24,24 +27,26 @@ import com.zikai.qinghe.features.wifi.NetUtil
 import com.zikai.qinghe.features.wifi.NotificationHelper
 import com.zikai.qinghe.features.wifi.WifiAutoLoginService
 
+/**
+ * 主界面，One UI 8 的版式：
+ *   居中大标题 + 副标题 → 一列大圆角胶囊卡（左圆形图标 / 标题+副标题 / 右侧开关）→ 底部版本号
+ *
+ * 全是代码构建，不用 XML：这些控件全靠主题色和圆角参数驱动，
+ * 写死在布局里反而要在两套 values 里同步维护。
+ */
 class MainActivity : Activity() {
 
-    private lateinit var tvStatus: TextView
     private lateinit var tvBadge: View
-    private lateinit var tvLastEvent: TextView
+    private lateinit var tvStatusLine: TextView
+    private lateinit var tvVersion: TextView
     private lateinit var listFeatures: LinearLayout
-    private lateinit var listSystem: LinearLayout
     private val ui = Handler(Looper.getMainLooper())
 
-    /** 每张卡片的实时状态 chip，刷新时只改文字，不重建列表（否则点开关会卡一下） */
-    private val liveChips = HashMap<String, TextView>()
+    /** 每张卡的副标题（运行态显示实时状态），刷新时只改文字不重建 */
+    private val liveSubs = HashMap<String, TextView>()
 
-    /** 激活条件：root 可用 / LSP 已注入。未激活时，依赖它们的开关一律不可点。 */
-    @Volatile
-    private var rootOk = false
-
-    @Volatile
-    private var lspOk = false
+    @Volatile private var rootOk = false
+    @Volatile private var lspOk = false
 
     private val refreshTask = object : Runnable {
         override fun run() {
@@ -52,17 +57,10 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_main)
-        tvStatus = findViewById(R.id.tvStatus)
-        tvBadge = findViewById(R.id.tvBadge)
-        tvLastEvent = findViewById(R.id.tvLastEvent)
-        listFeatures = findViewById(R.id.listFeatures)
-        listSystem = findViewById(R.id.listSystem)
+        setContentView(buildLayout())
 
         requestNeededPermissions()
         renderFeatures()
-        renderSystem()
-        // 只有存在已开启的功能时才恢复后台，否则什么也不做
         runCatching { FeatureManager.startEnabledFeatures() }
         runCatching { FeatureManager.syncBackgroundPolicy() }
     }
@@ -87,9 +85,118 @@ class MainActivity : Activity() {
         if (isFinishing) runCatching { FeatureManager.syncBackgroundPolicy() }
         super.onDestroy()
         // 一个开关都没开时，退出即结束进程：不留空壳、不等系统回收
-        if (isFinishing && idle) {
-            android.os.Process.killProcess(android.os.Process.myPid())
+        if (isFinishing && idle) android.os.Process.killProcess(android.os.Process.myPid())
+    }
+
+    // ---------------- 版式 ----------------
+
+    private fun buildLayout(): View {
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(Ui.dp(this@MainActivity, 18f), Ui.topInset(this@MainActivity, 30f),
+                Ui.dp(this@MainActivity, 18f), Ui.dp(this@MainActivity, 28f))
+            setBackgroundColor(getColor(R.color.bg))
         }
+
+        // 标题区：One UI 首页是居中大标题，不用左对齐的"应用名 + 状态"
+        val header = FrameLayout(this)
+        val titles = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(Ui.dp(this@MainActivity, 12f), 0, Ui.dp(this@MainActivity, 12f), 0)
+        }
+        titles.addView(Ui.title(this, "OneUI 轻盒", 32f).apply {
+            gravity = Gravity.CENTER
+            letterSpacing = 0.01f
+        })
+        titles.addView(Ui.title(this, "LSP / root 小工具集", 13.5f).apply {
+            setTextColor(getColor(R.color.text_muted))
+            gravity = Gravity.CENTER
+            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
+            setPadding(0, Ui.dp(this@MainActivity, 9f), 0, 0)
+        })
+        header.addView(titles)
+
+        // 右上角的圆点：绿=已激活（root 可用），灰=未激活
+        tvBadge = View(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                Ui.dp(this@MainActivity, 8f), Ui.dp(this@MainActivity, 8f),
+                Gravity.TOP or Gravity.END
+            ).apply {
+                topMargin = Ui.dp(this@MainActivity, 8f)
+                marginEnd = Ui.dp(this@MainActivity, 2f)
+            }
+        }
+        header.addView(tvBadge)
+        content.addView(header)
+
+        content.addView(Ui.spacer(this, 30f))
+
+        listFeatures = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(listFeatures)
+
+        // 「设置」入口：诊断 / 日志 / 通知收在一张卡的弹窗里，首页保持干净
+        content.addView(otherCard())
+
+        tvStatusLine = Ui.title(this, "", 11f).apply {
+            setTextColor(getColor(R.color.text_muted))
+            gravity = Gravity.CENTER
+            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
+            setPadding(0, Ui.dp(this@MainActivity, 12f), 0, 0)
+        }
+        content.addView(tvStatusLine)
+
+        tvVersion = Ui.title(this, "", 11f).apply {
+            setTextColor(getColor(R.color.text_faint))
+            gravity = Gravity.CENTER
+            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
+            setPadding(0, Ui.dp(this@MainActivity, 6f), 0, 0)
+        }
+        content.addView(tvVersion)
+
+        return ScrollView(this).apply {
+            setBackgroundColor(getColor(R.color.bg))
+            isVerticalScrollBarEnabled = false
+            addView(content)
+        }
+    }
+
+    private fun otherCard(): LinearLayout {
+        val card = Ui.card(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setOnClickListener { showOtherSheet() }
+        }
+        card.addView(Ui.iconCircle(this, R.drawable.ic_f_gear, R.color.text_secondary))
+        val texts = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(Ui.dp(this@MainActivity, 14f), 0, 0, 0)
+        }
+        texts.addView(Ui.title(this, "设置", 17f))
+        texts.addView(Ui.title(this, "Root 诊断 · 运行日志 · 后台通知", 12.5f).apply {
+            setTextColor(getColor(R.color.text_muted))
+            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
+            setPadding(0, Ui.dp(this@MainActivity, 4f), 0, 0)
+        })
+        card.addView(texts, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        card.addView(Ui.title(this, "›", 20f).apply { setTextColor(getColor(R.color.text_faint)) })
+        return card
+    }
+
+    private fun showOtherSheet() {
+        val items = arrayOf("Root 诊断", "运行日志", "隐藏后台通知")
+        AlertDialog.Builder(this)
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> diagnoseRoot()
+                    1 -> startActivity(Intent(this, LogActivity::class.java))
+                    2 -> runCatching {
+                        startActivity(NotificationHelper.channelSettings(this))
+                        UiFeedback.toast("把「后台运行」关掉即可，功能不受影响")
+                    }.onFailure { UiFeedback.toast("无法打开通知设置") }
+                }
+            }
+            .show()
     }
 
     // ---------------- 功能列表 ----------------
@@ -118,23 +225,46 @@ class MainActivity : Activity() {
 
     private fun renderFeatures() {
         listFeatures.removeAllViews()
-        liveChips.clear()
-        FeatureManager.all().forEach { feature ->
-            val ctx = this
-            val ok = activated(feature)
-            val card = Ui.card(ctx)
-            card.alpha = if (ok) 1f else 0.5f
-            val head = Ui.horizontal(ctx)
+        liveSubs.clear()
 
-            val title = Ui.title(ctx, feature.title, 15f)
-            head.addView(
-                title,
-                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        FeatureManager.all().forEach { feature ->
+            val ok = activated(feature)
+            val enabled = FeatureManager.isEnabled(feature)
+
+            val card = Ui.card(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                alpha = if (ok) 1f else 0.45f
+            }
+
+            card.addView(
+                Ui.iconCircle(
+                    this,
+                    if (feature.iconRes != 0) feature.iconRes else R.drawable.ic_f_gear,
+                    if (enabled && ok) R.color.switch_on else R.color.text_secondary
+                )
             )
 
+            val texts = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(Ui.dp(this@MainActivity, 14f), 0, Ui.dp(this@MainActivity, 10f), 0)
+            }
+            texts.addView(Ui.title(this, feature.title, 17f))
+
+            val sub = Ui.title(this, subTextOf(feature), 12.5f).apply {
+                setTextColor(getColor(if (ok) R.color.text_muted else R.color.text_faint))
+                typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
+                setPadding(0, Ui.dp(this@MainActivity, 4f), 0, 0)
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }
+            texts.addView(sub)
+            liveSubs[feature.id] = sub
+            card.addView(texts, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
             if (feature.hasToggle) {
-                val sw = Ui.toggle(ctx)
-                sw.setCheckedWithoutAnimation(FeatureManager.isEnabled(feature))
+                val sw = Ui.toggle(this)
+                sw.setCheckedWithoutAnimation(enabled)
                 sw.isEnabled = ok
                 sw.onCheckedChange = { checked ->
                     if (!activated(feature)) {
@@ -142,84 +272,45 @@ class MainActivity : Activity() {
                         toastWhy(feature)
                     } else {
                         FeatureManager.setEnabled(feature, checked)
-                        refreshChip(feature)
-                        ui.postDelayed({ refreshChip(feature) }, 700)
+                        refreshCard(feature)
+                        ui.postDelayed({ refreshCard(feature) }, 700)
                     }
                 }
-                head.addView(sw)
+                card.addView(sw)
             } else {
-                head.addView(Ui.chip(ctx, if (ok) "工具" else needText(feature), R.color.text_muted))
-            }
-            card.addView(head)
-
-            // 卡片只留「标题 + 开关 + 一行状态」，说明文字全部去掉
-            val open = if (ok) feature.detailIntent(ctx) else null
-            if (open != null) {
-                val openDetail = { startActivity(open); Unit }
-                card.setOnClickListener { openDetail() }
-            } else if (!ok) {
-                card.setOnClickListener { toastWhy(feature) }
+                card.addView(Ui.chip(this, if (ok) "工具" else needText(feature), R.color.text_muted))
             }
 
-            val live = feature.liveStatus(FeatureManager.context())
-            if (live.isNotBlank()) {
-                val line = Ui.horizontal(ctx)
-                line.setPadding(0, Ui.dp(ctx, 9f), 0, 0)
-                val chip = Ui.chip(ctx, live.lineSequence().first().take(48), R.color.text_muted)
-                line.addView(chip)
-                card.addView(line)
-                liveChips[feature.id] = chip
+            val open = if (ok) feature.detailIntent(this) else null
+            when {
+                open != null -> card.setOnClickListener { startActivity(open); Unit }
+                !ok -> card.setOnClickListener { toastWhy(feature) }
             }
             listFeatures.addView(card)
         }
+
+        refreshStatus()
     }
 
-    private fun refreshChip(feature: Feature) {
-        val chip = liveChips[feature.id] ?: return
-        val t = feature.liveStatus(FeatureManager.context())
-        val first = t.lineSequence().firstOrNull().orEmpty().take(48)
-        if (first.isNotBlank() && chip.text != first) chip.text = first
+    private fun subTextOf(feature: Feature): String {
+        val ok = activated(feature)
+        val enabled = FeatureManager.isEnabled(feature)
+        val live = runCatching { feature.liveStatus(FeatureManager.context()) }.getOrDefault("")
+        return when {
+            !ok -> needText(feature).ifBlank { feature.summary }
+            enabled && live.isNotBlank() -> live.lineSequence().first()
+            else -> feature.summary
+        }.take(52)
     }
 
-    private fun refreshAllChips() {
-        FeatureManager.all().forEach { refreshChip(it) }
+    private fun refreshCard(feature: Feature) {
+        val sub = liveSubs[feature.id] ?: return
+        val text = subTextOf(feature)
+        if (sub.text != text) sub.text = text
     }
 
-    private fun renderSystem() {
-        listSystem.removeAllViews()
-        val diag = Ui.row(this)
-        val body = Ui.title(this, "Root 诊断", 14f)
-        diag.addView(body)
-        diag.setOnClickListener {
-            body.text = "探测中…"
-            Thread {
-                val p = RootShell.probe(force = true)
-                ui.post {
-                    applyBadge(p.ok)
-                    body.text = if (p.ok) "Root 正常" else "Root 未授权"
-                    UiFeedback.toast(p.detail.lineSequence().first())
-                }
-            }.start()
-        }
-        listSystem.addView(diag)
-
-        addSysRow("隐藏后台通知") {
-            runCatching {
-                startActivity(NotificationHelper.channelSettings(this))
-                UiFeedback.toast("把「后台运行」关掉即可，功能不受影响")
-            }.onFailure { UiFeedback.toast("无法打开通知设置") }
-        }
-
-        addSysRow("运行日志") {
-            startActivity(Intent(this, LogActivity::class.java))
-        }
-    }
-
-    private fun addSysRow(title: String, onClick: () -> Unit) {
-        val row = Ui.row(this)
-        row.addView(Ui.title(this, title, 14f))
-        row.setOnClickListener { onClick() }
-        listSystem.addView(row)
+    private fun refreshAllCards() {
+        FeatureManager.all().forEach { refreshCard(it) }
     }
 
     // ---------------- 状态 ----------------
@@ -232,22 +323,21 @@ class MainActivity : Activity() {
             val ssid = NetUtil.ssid(this)
             val running = WifiAutoLoginService.running
             val lspText = LspState.describe(this)
-            val text = "LSP $lspText · 服务 ${if (running) "运行中" else "未运行"} · WiFi ${ssid ?: "未知"}"
+            val line = "LSP $lspText · 服务 ${if (running) "运行中" else "未运行"} · WiFi ${ssid ?: "未知"}"
             val last = WifiAutoLoginService.lastEvent
             ui.post {
                 val activationChanged = rootOk != root || lspOk != lsp
                 rootOk = root
                 lspOk = lsp
-                tvStatus.text = text
-                tvLastEvent.text = "最近事件：$last"
+                tvStatusLine.text = line
+                tvVersion.text = "OneUI 轻盒 · ${versionName()} · $last"
                 applyBadge(root)
-                // 只有激活状态变了才需要重建列表；平时只改文字
-                if (activationChanged) renderFeatures() else refreshAllChips()
+                if (activationChanged) renderFeatures() else refreshAllCards()
             }
         }.start()
     }
 
-    /** 右上角只有一个圆点：在线是绿点（带淡绿光晕），未激活是灰点 */
+    /** 右上角只有一个圆点：已激活是绿点（带淡绿光晕），未激活是灰点 */
     private fun applyBadge(root: Boolean) {
         val outer = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
@@ -257,11 +347,27 @@ class MainActivity : Activity() {
             shape = GradientDrawable.OVAL
             setColor(getColor(if (root) R.color.online else R.color.text_faint))
         }
-        val layered = LayerDrawable(arrayOf(outer, inner))
-        val inset = Ui.dp(this, 3f)
+        val layered = android.graphics.drawable.LayerDrawable(arrayOf(outer, inner))
+        val inset = Ui.dp(this, 2f)
         layered.setLayerInset(1, inset, inset, inset, inset)
         tvBadge.background = layered
+        tvBadge.visibility = View.VISIBLE
     }
+
+    private fun diagnoseRoot() {
+        UiFeedback.toast("探测中…")
+        Thread {
+            val p = RootShell.probe(force = true)
+            ui.post {
+                applyBadge(p.ok)
+                UiFeedback.toast(p.detail.lineSequence().first())
+            }
+        }.start()
+    }
+
+    private fun versionName(): String = runCatching {
+        packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
+    }.getOrDefault("")
 
     // ---------------- 权限 ----------------
 
@@ -277,9 +383,7 @@ class MainActivity : Activity() {
         } else {
             need.add(Manifest.permission.ACCESS_FINE_LOCATION)
         }
-        val missing = need.filter {
-            checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
-        }
+        val missing = need.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         if (missing.isNotEmpty()) {
             runCatching { requestPermissions(missing.toTypedArray(), 100) }
         }

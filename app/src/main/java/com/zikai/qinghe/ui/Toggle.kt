@@ -19,12 +19,13 @@ class Toggle(context: Context) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val colorOn = context.getColor(R.color.switch_on)
     private val colorOff = context.getColor(R.color.text_faint)
-    private val colorThumb = context.getColor(R.color.surface)
+    // One UI 的滑块恒为白色，深色底上才立得起来
+    private val colorThumb = Color.WHITE
 
     private val density = resources.displayMetrics.density
-    private val trackH = 26f * density
-    private val trackW = 44f * density
-    private val pad = 2.5f * density
+    private val trackH = 32f * density
+    private val trackW = 56f * density
+    private val pad = 3f * density
 
     /** 0 = 关，1 = 开；中间值用于动画 */
     private var progress = 0f

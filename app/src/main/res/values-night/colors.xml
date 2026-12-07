@@ -1,19 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- One UI 调色板（深色）：纯黑底、近黑胶囊卡，AMOLED 下更省电也更"原生" -->
 <resources>
-    <color name="bg">#0F1115</color>
-    <color name="surface">#191C22</color>
-    <color name="surface_alt">#22262E</color>
-    <color name="text_primary">#E9ECF1</color>
-    <color name="text_secondary">#B6BCC6</color>
-    <color name="text_muted">#8A919B</color>
-    <color name="text_faint">#5C636D</color>
-    <color name="accent">#FF7A52</color>
-    <color name="accent_soft">#33201A</color>
-    <color name="online">#3FCB84</color>
-    <color name="online_soft">#16311F</color>
+    <color name="bg">#000000</color>
+    <color name="surface">#1B1B1D</color>
+    <color name="surface_alt">#2A2A2D</color>
+    <color name="text_primary">#F4F4F6</color>
+    <color name="text_secondary">#B4B7BD</color>
+    <color name="text_muted">#8B8E95</color>
+    <color name="text_faint">#5B5E64</color>
+    <color name="accent">#4C8DFF</color>
+    <color name="accent_soft">#12233D</color>
+    <color name="online">#2FD37A</color>
+    <color name="online_soft">#0E2A1B</color>
     <color name="switch_on">#4C8DFF</color>
     <color name="danger">#E2685C</color>
     <color name="warn">#D6A144</color>
-    <color name="divider">#2A2F37</color>
-    <color name="hairline">#FFFFFF10</color>
+    <color name="divider">#2C2C2F</color>
+    <color name="hairline">#00000000</color>
 </resources>

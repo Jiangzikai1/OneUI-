@@ -1,20 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 与 MemoDock 备忘录同一套调色板：近白底、纯白卡、暖橙点缀、浅灰分隔 -->
+<!-- One UI 调色板（浅色）：浅灰底、纯白胶囊卡、无描边、蓝色点缀 -->
 <resources>
-    <color name="bg">#F6F7F8</color>
+    <color name="bg">#F4F5F7</color>
     <color name="surface">#FFFFFF</color>
-    <color name="surface_alt">#F1F3F4</color>
-    <color name="text_primary">#1F2023</color>
-    <color name="text_secondary">#4A4D52</color>
-    <color name="text_muted">#9AA0A6</color>
-    <color name="text_faint">#C2C7CD</color>
-    <color name="accent">#FF6A3D</color>
-    <color name="accent_soft">#FFF1EC</color>
-    <color name="online">#37B26C</color>
-    <color name="online_soft">#EAFAF1</color>
-    <color name="switch_on">#2F6BFF</color>
+    <color name="surface_alt">#EDEFF2</color>
+    <color name="text_primary">#101114</color>
+    <color name="text_secondary">#4C4F55</color>
+    <color name="text_muted">#86898F</color>
+    <color name="text_faint">#C3C6CC</color>
+    <color name="accent">#3D7BFF</color>
+    <color name="accent_soft">#EAF1FF</color>
+    <color name="online">#16B364</color>
+    <color name="online_soft">#E6F7EE</color>
+    <color name="switch_on">#3D7BFF</color>
     <color name="danger">#D9534A</color>
     <color name="warn">#B7791F</color>
-    <color name="divider">#ECEEF0</color>
-    <color name="hairline">#11182712</color>
+    <color name="divider">#E6E7EA</color>
+    <!-- One UI 的卡片不用描边，这里留透明灰度给旧代码兜底 -->
+    <color name="hairline">#00000000</color>
 </resources>

@@ -1,5 +1,6 @@
 package com.zikai.qinghe.features.wifi
 
+import com.zikai.qinghe.R
 import android.content.Context
 import android.content.Intent
 import com.zikai.qinghe.core.Feature
@@ -17,6 +18,7 @@ class WifiAutoLoginFeature : Feature {
     override val id: String = "wifi_autologin"
     override val title: String = "WiFi 网页认证自动登录"
     override val summary: String = "连上需要网页认证的 WiFi 后，自动识别门户地址并用保存的账号密码静默登录"
+    override val iconRes: Int = R.drawable.ic_f_wifi
     override val requiresRoot: Boolean = false
 
     /** 只有这个功能真的需要常驻（监听网络变化 + 心跳） */

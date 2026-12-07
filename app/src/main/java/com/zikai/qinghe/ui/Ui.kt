@@ -1,17 +1,24 @@
 package com.zikai.qinghe.ui
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.zikai.qinghe.R
 
 /**
  * 手写 UI 的小工具，避免引入 appcompat / material 依赖，保持包体轻量。
- * 视觉规格对齐 MemoDock 备忘录：纯白卡片 + 1px 细线 + 极轻阴影 + 14/18 大圆角。
+ *
+ * 视觉规格对齐 One UI 8（参考 UnlockAI 那种样式）：
+ *  - 深色是纯黑底 + #1B1B1D 胶囊卡，不描边、不投影，靠色阶分层
+ *  - 卡片大圆角（26dp），整行可点，左边一个 44dp 圆形图标
+ *  - 标题 17sp 中粗，副标题 12.5sp 次级灰，右侧胶囊开关
  */
 object Ui {
 
@@ -23,14 +30,11 @@ object Ui {
             setColor(ctx.getColor(colorRes))
         }
 
-    /** 白卡（浅色）/ 纯色卡（深色）+ 发丝边框。深色模式不要描边，靠底色层次区分即可。 */
-    fun cardBg(ctx: Context, radiusDp: Float = 16f): GradientDrawable =
+    /** One UI 的卡片：大圆角、无描边 */
+    fun cardBg(ctx: Context, radiusDp: Float = 30f): GradientDrawable =
         GradientDrawable().apply {
             cornerRadius = dp(ctx, radiusDp).toFloat()
             setColor(ctx.getColor(R.color.surface))
-            if (!isNight(ctx)) {
-                setStroke(maxOf(1, dp(ctx, 0.6f)), ctx.getColor(R.color.hairline))
-            }
         }
 
     fun isNight(ctx: Context): Boolean =
@@ -39,35 +43,50 @@ object Ui {
 
     fun card(ctx: Context): LinearLayout = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(ctx, 14f), dp(ctx, 13f), dp(ctx, 14f), dp(ctx, 13f))
+        setPadding(dp(ctx, 20f), dp(ctx, 18f), dp(ctx, 20f), dp(ctx, 18f))
         background = cardBg(ctx)
-        // 极轻的投影，只为了和底区分开，不做重阴影
-        elevation = dp(ctx, 1f).toFloat()
+        // One UI 不叠阴影：大圆角外侧的阴影会糊出一圈脏边
+        elevation = 0f
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(ctx, 12f) }
+    }
+
+    fun row(ctx: Context): LinearLayout = LinearLayout(ctx).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(ctx, 18f), dp(ctx, 15f), dp(ctx, 18f), dp(ctx, 15f))
+        background = cardBg(ctx, 22f)
+        elevation = 0f
+        isClickable = true
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { bottomMargin = dp(ctx, 9f) }
     }
 
-    fun row(ctx: Context): LinearLayout = LinearLayout(ctx).apply {
-        orientation = LinearLayout.VERTICAL
-        setPadding(dp(ctx, 14f), dp(ctx, 13f), dp(ctx, 14f), dp(ctx, 13f))
-        background = cardBg(ctx, 14f)
-        elevation = dp(ctx, 1f).toFloat()
-        isClickable = true
-        layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { bottomMargin = dp(ctx, 8f) }
-    }
-
-    /** 同款卡片样式，但横向排：左边标题占满，右边放开关（纵向 row + weight 会把文字挤成 0 宽） */
+    /** 同款卡片样式，但横向排：左边标题占满，右边放开关 */
     fun rowH(ctx: Context): LinearLayout = row(ctx).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
     }
 
-    fun title(ctx: Context, text: String, size: Float = 16f): TextView = TextView(ctx).apply {
+    /**
+     * 图标底盘。新版 One UI 已经不用正圆，改成 squircle（圆角方形），
+     * 44dp 的方块配 15dp 圆角，视觉上更"软"也更接近系统图标。
+     */
+    fun iconCircle(ctx: Context, iconRes: Int, tintRes: Int = R.color.switch_on): FrameLayout =
+        FrameLayout(ctx).apply {
+            background = rounded(ctx, R.color.surface_alt, 15f)
+            layoutParams = LinearLayout.LayoutParams(dp(ctx, 46f), dp(ctx, 46f))
+            addView(ImageView(ctx).apply {
+                setImageResource(iconRes)
+                imageTintList = ColorStateList.valueOf(ctx.getColor(tintRes))
+                layoutParams = FrameLayout.LayoutParams(dp(ctx, 24f), dp(ctx, 24f), Gravity.CENTER)
+            })
+        }
+
+    fun title(ctx: Context, text: String, size: Float = 17f): TextView = TextView(ctx).apply {
         this.text = text
         setTextColor(ctx.getColor(R.color.text_primary))
         textSize = size
@@ -106,13 +125,9 @@ object Ui {
         }
     }
 
-    /**
-     * 深色开关（备忘录里的 toggle 是墨色，不是彩色）。
-     * 打开：墨色轨道 + 白滑块；关闭：浅灰轨道。
-     */
-    /** 自定义开关：开启蓝色，关闭灰色，点击不重建视图 */
+    /** 自绘开关：新版的尺寸更扁更长（56×32），开启蓝色 */
     fun toggle(ctx: Context): Toggle = Toggle(ctx).apply {
-        layoutParams = LinearLayout.LayoutParams(dp(ctx, 44f), dp(ctx, 26f))
+        layoutParams = LinearLayout.LayoutParams(dp(ctx, 56f), dp(ctx, 32f))
     }
 
     fun spacer(ctx: Context, heightDp: Float): View = View(ctx).apply {
@@ -122,5 +137,12 @@ object Ui {
     fun horizontal(ctx: Context): LinearLayout = LinearLayout(ctx).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
+    }
+
+    /** 页面顶部内边距：One UI 的标题离状态栏更远一些 */
+    fun topInset(ctx: Context, extraDp: Float): Int {
+        val id = ctx.resources.getIdentifier("status_bar_height", "dimen", "android")
+        val bar = if (id > 0) ctx.resources.getDimensionPixelSize(id) else dp(ctx, 24f)
+        return bar + dp(ctx, extraDp)
     }
 }

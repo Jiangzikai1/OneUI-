@@ -19,8 +19,11 @@ interface Feature {
     /** 列表标题 */
     val title: String
 
-    /** 一句话说明 */
+    /** 一句话说明（One UI 卡片上显示在标题下面那一行） */
     val summary: String
+
+    /** 列表左侧圆形图标，返回 0 表示不显示 */
+    val iconRes: Int get() = 0
 
     /** 是否必须 root 才能正常工作（用于 UI 提示） */
     val requiresRoot: Boolean get() = false
