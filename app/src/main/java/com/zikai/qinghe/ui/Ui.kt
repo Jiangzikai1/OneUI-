@@ -22,6 +22,10 @@ import com.zikai.qinghe.R
  */
 object Ui {
 
+    /** 全局统一的控件内边距：左右 20dp、上下 15dp。所有卡片/行/滑杆都按这个来 */
+    const val PAD_H = 20f
+    const val PAD_V = 15f
+
     fun dp(ctx: Context, v: Float): Int = (v * ctx.resources.displayMetrics.density).toInt()
 
     fun rounded(ctx: Context, colorRes: Int, radiusDp: Float): GradientDrawable =
@@ -55,7 +59,7 @@ object Ui {
 
     fun row(ctx: Context): LinearLayout = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(ctx, 18f), dp(ctx, 15f), dp(ctx, 18f), dp(ctx, 15f))
+        setPadding(dp(ctx, PAD_H), dp(ctx, PAD_V), dp(ctx, PAD_H), dp(ctx, PAD_V))
         background = cardBg(ctx, 22f)
         elevation = 0f
         isClickable = true
@@ -160,27 +164,29 @@ object Ui {
     }
 
     /**
-     * 详情页头部：居中大标题 + 下面一行左对齐的返回箭头。
-     * 这是 One UI 8 之后设置页的标准骨架（参考「显示」那一页）。
+     * 详情页头部：返回箭头 + 左上角小标题。
+     * 二级页面不抢戏 —— 大标题留给首页，这里 20sp 就够。
      */
     fun pageHeader(ctx: Context, heading: String, onBack: () -> Unit): LinearLayout {
-        val wrap = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-        wrap.addView(Ui.title(ctx, heading, 30f).apply {
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
-            gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-        })
-        val back = Ui.title(ctx, "\u2039", 26f).apply {
-            setTextColor(ctx.getColor(R.color.text_primary))
-            setPadding(0, dp(ctx, 14f), 0, dp(ctx, 6f))
-            isClickable = true
-            setOnClickListener { performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK); onBack() }
+        val row = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(ctx, 4f), dp(ctx, 10f), 0, dp(ctx, 10f))
         }
-        wrap.addView(back)
-        wrap.addView(spacer(ctx, 14f))
-        return wrap
+        val back = title(ctx, "\u2039", 26f).apply {
+            setTextColor(ctx.getColor(R.color.text_primary))
+            setPadding(dp(ctx, 6f), 0, dp(ctx, 10f), dp(ctx, 4f))
+            isClickable = true
+            setOnClickListener {
+                performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
+                onBack()
+            }
+        }
+        row.addView(back)
+        row.addView(title(ctx, heading, 20f).apply {
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        })
+        return row
     }
 
     /**
@@ -208,8 +214,8 @@ object Ui {
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, maxOf(1, dp(ctx, 0.5f))
         ).apply {
-            marginStart = dp(ctx, 18f)
-            marginEnd = dp(ctx, 18f)
+            marginStart = dp(ctx, PAD_H)
+            marginEnd = dp(ctx, PAD_H)
         }
     }
 
@@ -218,7 +224,7 @@ object Ui {
         val row = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(ctx, 18f), dp(ctx, 15f), dp(ctx, 18f), dp(ctx, 15f))
+            setPadding(dp(ctx, PAD_H), dp(ctx, PAD_V), dp(ctx, PAD_H), dp(ctx, PAD_V))
             minimumHeight = dp(ctx, 56f)
         }
         val col = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }

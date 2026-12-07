@@ -37,8 +37,8 @@ class EqActivity : BaseActivity() {
 
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(Ui.dp(this@EqActivity, 16f), Ui.topInset(this@EqActivity, 24f),
-                Ui.dp(this@EqActivity, 16f), Ui.dp(this@EqActivity, 28f))
+            setPadding(Ui.dp(this@EqActivity, Ui.PAD_H), Ui.topInset(this@EqActivity, 20f),
+                Ui.dp(this@EqActivity, Ui.PAD_H), Ui.dp(this@EqActivity, 28f))
             setBackgroundColor(getColor(R.color.bg))
         }
 
@@ -68,8 +68,8 @@ class EqActivity : BaseActivity() {
         }
         val presetCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(Ui.dp(this@EqActivity, 18f), Ui.dp(this@EqActivity, 15f),
-                Ui.dp(this@EqActivity, 18f), Ui.dp(this@EqActivity, 15f))
+            setPadding(Ui.dp(this@EqActivity, Ui.PAD_H), Ui.dp(this@EqActivity, Ui.PAD_V),
+                Ui.dp(this@EqActivity, Ui.PAD_H), Ui.dp(this@EqActivity, Ui.PAD_V))
         }
         presetCol.addView(Ui.title(this, "预设", 15.5f))
         presetCol.addView(android.widget.HorizontalScrollView(this).apply {
@@ -86,8 +86,8 @@ class EqActivity : BaseActivity() {
 
         val punchRow = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(Ui.dp(this@EqActivity, 18f), Ui.dp(this@EqActivity, 12f),
-                Ui.dp(this@EqActivity, 18f), Ui.dp(this@EqActivity, 10f))
+            setPadding(Ui.dp(this@EqActivity, Ui.PAD_H), Ui.dp(this@EqActivity, 12f),
+                Ui.dp(this@EqActivity, Ui.PAD_H), Ui.dp(this@EqActivity, 10f))
         }
         val punchHead = Ui.horizontal(this)
         punchHead.addView(Ui.title(this, "低频推力", 15.5f),
@@ -154,7 +154,8 @@ class EqActivity : BaseActivity() {
             setTextColor(getColor(R.color.text_muted))
             gravity = Gravity.CENTER
             typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-            setPadding(0, Ui.dp(this@EqActivity, 6f), 0, 0)
+            setPadding(Ui.dp(this@EqActivity, 2f), Ui.dp(this@EqActivity, 6f),
+                Ui.dp(this@EqActivity, 2f), 0)
         }
         content.addView(tvStatus)
 
@@ -229,7 +230,8 @@ class EqActivity : BaseActivity() {
             progressTintList = ColorStateList.valueOf(getColor(R.color.switch_on))
             thumbTintList = ColorStateList.valueOf(getColor(R.color.switch_on))
             progressBackgroundTintList = ColorStateList.valueOf(getColor(R.color.surface_alt))
-            setPadding(0, Ui.dp(this@EqActivity, 6f), 0, 0)
+            setPadding(Ui.dp(this@EqActivity, 2f), Ui.dp(this@EqActivity, 6f),
+                Ui.dp(this@EqActivity, 2f), 0)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) = onChange(p)
                 override fun onStartTrackingTouch(sb: SeekBar?) {

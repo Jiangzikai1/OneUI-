@@ -275,8 +275,8 @@ class WifiDetailActivity : BaseActivity() {
 
     private fun page(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(Ui.dp(this@WifiDetailActivity, 18f), Ui.topInset(this@WifiDetailActivity, 26f),
-            Ui.dp(this@WifiDetailActivity, 18f), Ui.dp(this@WifiDetailActivity, 28f))
+        setPadding(Ui.dp(this@WifiDetailActivity, Ui.PAD_H), Ui.topInset(this@WifiDetailActivity, 20f),
+            Ui.dp(this@WifiDetailActivity, Ui.PAD_H), Ui.dp(this@WifiDetailActivity, 28f))
         setBackgroundColor(getColor(R.color.bg))
     }
 
@@ -315,8 +315,8 @@ class WifiDetailActivity : BaseActivity() {
         onChanged: (Boolean) -> Boolean
     ): LinearLayout {
         val row = Ui.rowH(this).apply {
-            setPadding(Ui.dp(this@WifiDetailActivity, 18f), Ui.dp(this@WifiDetailActivity, 14f),
-                Ui.dp(this@WifiDetailActivity, 18f), Ui.dp(this@WifiDetailActivity, 14f))
+            setPadding(Ui.dp(this@WifiDetailActivity, Ui.PAD_H), Ui.dp(this@WifiDetailActivity, Ui.PAD_V),
+                Ui.dp(this@WifiDetailActivity, Ui.PAD_H), Ui.dp(this@WifiDetailActivity, Ui.PAD_V))
         }
         val texts = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL

@@ -93,8 +93,8 @@ class MainActivity : BaseActivity() {
     private fun buildLayout(): View {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(Ui.dp(this@MainActivity, 18f), Ui.topInset(this@MainActivity, 104f),
-                Ui.dp(this@MainActivity, 18f), Ui.dp(this@MainActivity, 28f))
+            setPadding(Ui.dp(this@MainActivity, Ui.PAD_H), Ui.topInset(this@MainActivity, 104f),
+                Ui.dp(this@MainActivity, Ui.PAD_H), Ui.dp(this@MainActivity, 28f))
             setBackgroundColor(getColor(R.color.bg))
         }
 
