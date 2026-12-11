@@ -77,9 +77,10 @@ class SpeakerEqService : Service() {
 
     private fun applyNow(notify: Boolean) {
         val profile = EqStore.load(this)
-        if (btConnected()) {
+        val ext = externalRouteType()
+        if (ext != null) {
             engine.release()
-            state = "蓝牙已连接 · 原厂"
+            state = "$ext · 原厂"
             return
         }
         val ok = engine.set(profile)
@@ -93,25 +94,61 @@ class SpeakerEqService : Service() {
     }
 
     /**
-     * 判断"当前声音是不是走蓝牙"。
+     * 当前声音是否走了"外部输出"（蓝牙 / BLE / 音频分享 / 有线 / USB）。
      *
-     * 之前用 `BluetoothAdapter.getProfileConnectionState(A2DP)`，Android 12+ 需要
-     * BLUETOOTH_CONNECT 运行时权限，没授权时抛 SecurityException → 被 runCatching 吞掉
-     * → 永远返回 false → 蓝牙连着也照旧挂均衡器。
+     * 之前用 `BluetoothAdapter.getProfileConnectionState(A2DP)`：Android 12+ 需要
+     * BLUETOOTH_CONNECT 权限，没授权时抛 SecurityException 被吞掉 → 永远 false
+     * → 蓝牙连着也照样挂均衡器。
      *
-     * 改用 AudioManager 的输出设备列表：**不需要任何权限**，而且直接反映真实路由
-     * （A2DP、BLE 耳机/音箱都算），比查蓝牙配置状态更准。
+     * 现在读 AudioManager 的输出设备列表（**零权限**），并把类型列全：
+     * A2DP、BLE 耳机/音箱、BLE 广播（手机把耳机"分享"给平板走的就是这类）、
+     * SCO、助听器、有线、USB、REMOTE_SUBMIX。哪一个命中都算外部输出。
      */
-    private fun btConnected(): Boolean {
-        val am = getSystemService(AudioManager::class.java) ?: return false
-        return runCatching {
-            am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { d ->
-                d.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
-                    d.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
-                    d.type == AudioDeviceInfo.TYPE_BLE_SPEAKER ||
-                    d.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+    private fun externalRouteType(): String? {
+        val am = getSystemService(AudioManager::class.java) ?: return null
+        val hit = runCatching {
+            am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { d ->
+                d.type in EXTERNAL_TYPES
             }
-        }.getOrDefault(false)
+        }.getOrNull()
+        if (hit != null) return typeName(hit.type)
+
+        // 有些机型（尤其音频分享场景）设备列表里看不到，只能靠这两个老接口兜底
+        val legacy = runCatching {
+            if (am.isBluetoothA2dpOn) "A2DP" else if (am.isBluetoothScoOn) "SCO" else null
+        }.getOrNull()
+        return legacy
+    }
+
+    private fun typeName(type: Int): String = when (type) {
+        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "蓝牙音频"
+        AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> "蓝牙通话"
+        AudioDeviceInfo.TYPE_BLE_HEADSET -> "BLE 耳机"
+        AudioDeviceInfo.TYPE_BLE_SPEAKER -> "BLE 音箱"
+        AudioDeviceInfo.TYPE_HEARING_AID -> "助听器"
+        AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "有线耳机"
+        AudioDeviceInfo.TYPE_WIRED_HEADSET -> "有线耳麦"
+        AudioDeviceInfo.TYPE_USB_HEADSET -> "USB 耳机"
+        AudioDeviceInfo.TYPE_USB_DEVICE -> "USB 音频"
+        AudioDeviceInfo.TYPE_REMOTE_SUBMIX -> "音频分享"
+        AudioDeviceInfo.TYPE_DOCK -> "底座"
+        33 -> "BLE 广播"   // TYPE_BLE_BROADCAST（API 33）
+        else -> "外部输出($type)"
+    }
+
+    private val EXTERNAL_TYPES: Set<Int> = buildSet {
+        add(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)
+        add(AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
+        add(AudioDeviceInfo.TYPE_BLE_HEADSET)
+        add(AudioDeviceInfo.TYPE_BLE_SPEAKER)
+        add(AudioDeviceInfo.TYPE_HEARING_AID)
+        add(AudioDeviceInfo.TYPE_WIRED_HEADPHONES)
+        add(AudioDeviceInfo.TYPE_WIRED_HEADSET)
+        add(AudioDeviceInfo.TYPE_USB_HEADSET)
+        add(AudioDeviceInfo.TYPE_USB_DEVICE)
+        add(AudioDeviceInfo.TYPE_REMOTE_SUBMIX)
+        add(AudioDeviceInfo.TYPE_DOCK)
+        add(33) // TYPE_BLE_BROADCAST
     }
 
     /** 音频路由变化（插拔耳机、连上/断开蓝牙）立刻重新判定，不依赖蓝牙广播权限 */

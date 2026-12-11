@@ -261,7 +261,8 @@ class MainActivity : BaseActivity() {
             val card = Ui.card(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                alpha = if (ok) 1f else 0.45f
+                // 不再整体压暗：置灰的开关会被理解成"不允许"，改成只让副标题提示缺什么
+                alpha = 1f
             }
 
             // 开启时蓝底白图标，关闭时灰底白图标 —— 参考图就是这个逻辑
@@ -297,7 +298,9 @@ class MainActivity : BaseActivity() {
             if (feature.hasToggle) {
                 val sw = Ui.toggle(this)
                 sw.setCheckedWithoutAnimation(enabled)
-                sw.isEnabled = ok
+                // 永远可点：环境没齐也允许开，缺什么由副标题和 Toast 说明。
+                // 置灰（isEnabled=false）会让人觉得"点了没反应"，Hey Google 就是这样被误判的。
+                sw.isEnabled = true
                 // 开关永远可点：环境不满足时也允许开，由功能自己的状态行说明缺什么。
                 // 直接 revert 会让人以为"点了没反应"，之前 Hey Google 就是这个体验。
                 sw.onCheckedChange = { checked ->
