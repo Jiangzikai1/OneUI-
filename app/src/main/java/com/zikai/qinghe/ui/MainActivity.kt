@@ -151,7 +151,7 @@ class MainActivity : BaseActivity() {
         return ScrollView(this).apply {
             setBackgroundColor(getColor(R.color.bg))
             isVerticalScrollBarEnabled = false
-            addView(content)
+            addView(Ui.wrapColumn(this@MainActivity, content))
         }
     }
 

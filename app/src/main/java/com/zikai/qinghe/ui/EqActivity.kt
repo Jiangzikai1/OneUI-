@@ -162,7 +162,7 @@ class EqActivity : BaseActivity() {
         setContentView(ScrollView(this).apply {
             setBackgroundColor(getColor(R.color.bg))
             isVerticalScrollBarEnabled = false
-            addView(content)
+            addView(Ui.wrapColumn(this@EqActivity, content))
         })
         syncBars()
     }

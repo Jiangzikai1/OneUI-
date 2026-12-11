@@ -22,6 +22,25 @@ import com.zikai.qinghe.R
  */
 object Ui {
 
+    /** 平板/横屏时内容列的最大宽度，超过就居中收窄，避免卡片被拉成一条 */
+    const val MAX_CONTENT_DP = 620f
+
+    /** screenWidthDp >= 600 视为宽屏（平板 / 折叠屏展开 / 手机横屏） */
+    fun isWide(ctx: Context): Boolean =
+        ctx.resources.configuration.screenWidthDp >= 600
+
+    /** 宽屏下把整页内容收成一列并居中；窄屏原样返回 */
+    fun wrapColumn(ctx: Context, content: View): View {
+        if (!isWide(ctx)) return content
+        val frame = FrameLayout(ctx)
+        val lp = FrameLayout.LayoutParams(
+            dp(ctx, MAX_CONTENT_DP), FrameLayout.LayoutParams.WRAP_CONTENT
+        )
+        lp.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        frame.addView(content, lp)
+        return frame
+    }
+
     /** 全局统一的控件内边距：左右 20dp、上下 15dp。所有卡片/行/滑杆都按这个来 */
     const val PAD_H = 20f
     const val PAD_V = 15f
@@ -249,8 +268,10 @@ object Ui {
 
     /** 页面顶部内边距：One UI 的标题离状态栏更远一些 */
     fun topInset(ctx: Context, extraDp: Float): Int {
+        // 平板本来就宽高充裕，顶部留白按比例收一点，不然第一屏全是空的
+        val extra = if (isWide(ctx)) extraDp * 0.5f else extraDp
         val id = ctx.resources.getIdentifier("status_bar_height", "dimen", "android")
         val bar = if (id > 0) ctx.resources.getDimensionPixelSize(id) else dp(ctx, 24f)
-        return bar + dp(ctx, extraDp)
+        return bar + dp(ctx, extra)
     }
 }

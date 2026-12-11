@@ -284,7 +284,7 @@ class WifiDetailActivity : BaseActivity() {
         setContentView(ScrollView(this).apply {
             setBackgroundColor(getColor(R.color.bg))
             isVerticalScrollBarEnabled = false
-            addView(content)
+            addView(Ui.wrapColumn(this@WifiDetailActivity, content))
         })
     }
 
