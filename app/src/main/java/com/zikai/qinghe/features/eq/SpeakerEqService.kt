@@ -4,6 +4,9 @@ import android.app.Service
 import android.bluetooth.BluetoothA2dp
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothProfile
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -28,6 +31,7 @@ class SpeakerEqService : Service() {
 
     private lateinit var engine: EqEngine
     private var receiver: BroadcastReceiver? = null
+    private var deviceCallback: AudioDeviceCallback? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -38,6 +42,7 @@ class SpeakerEqService : Service() {
             NotificationHelper.build(this, "扬声器均衡", "运行中")
         )
         running = true
+        listenAudioRoute()
         listenBluetooth()
         applyNow(notify = false)
     }
@@ -59,6 +64,10 @@ class SpeakerEqService : Service() {
         running = false
         receiver?.let { runCatching { unregisterReceiver(it) } }
         receiver = null
+        deviceCallback?.let {
+            runCatching { (getSystemService(AudioManager::class.java)).unregisterAudioDeviceCallback(it) }
+        }
+        deviceCallback = null
         runCatching { engine.release() }
         Logs.i("eq", "服务停止，均衡已还原")
         super.onDestroy()
@@ -83,11 +92,43 @@ class SpeakerEqService : Service() {
         Logs.i("eq", "应用均衡 ${profile.describe()} -> $state")
     }
 
+    /**
+     * 判断"当前声音是不是走蓝牙"。
+     *
+     * 之前用 `BluetoothAdapter.getProfileConnectionState(A2DP)`，Android 12+ 需要
+     * BLUETOOTH_CONNECT 运行时权限，没授权时抛 SecurityException → 被 runCatching 吞掉
+     * → 永远返回 false → 蓝牙连着也照旧挂均衡器。
+     *
+     * 改用 AudioManager 的输出设备列表：**不需要任何权限**，而且直接反映真实路由
+     * （A2DP、BLE 耳机/音箱都算），比查蓝牙配置状态更准。
+     */
     private fun btConnected(): Boolean {
-        val adapter = BluetoothAdapter.getDefaultAdapter() ?: return false
+        val am = getSystemService(AudioManager::class.java) ?: return false
         return runCatching {
-            adapter.getProfileConnectionState(BluetoothProfile.A2DP) == BluetoothProfile.STATE_CONNECTED
+            am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { d ->
+                d.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                    d.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                    d.type == AudioDeviceInfo.TYPE_BLE_SPEAKER ||
+                    d.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+            }
         }.getOrDefault(false)
+    }
+
+    /** 音频路由变化（插拔耳机、连上/断开蓝牙）立刻重新判定，不依赖蓝牙广播权限 */
+    private fun listenAudioRoute() {
+        val am = getSystemService(AudioManager::class.java) ?: return
+        val cb = object : AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
+                applyNow(notify = false)
+            }
+
+            override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
+                applyNow(notify = false)
+            }
+        }
+        runCatching { am.registerAudioDeviceCallback(cb, null) }
+            .onSuccess { deviceCallback = cb }
+            .onFailure { Logs.w("eq", "注册音频路由回调失败: ${it.message}") }
     }
 
     private fun listenBluetooth() {

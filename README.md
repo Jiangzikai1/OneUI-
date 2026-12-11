@@ -56,6 +56,7 @@ git tag v0.4.3 && git push origin v0.4.3
 
 | 版本 | 变更 |
 |---|---|
+| 0.7.5 | 修复蓝牙连接后均衡器仍挂载（改用 AudioManager 路由判断，不再依赖 BLUETOOTH_CONNECT 权限）；功能开关不再因环境缺失而回弹 |
 | 0.7.4 | 外观改三态（始终深色/始终浅色/跟随系统）；修复 attachBaseContext 取 applicationContext 导致的启动 NPE；LSP 不再门控功能开关 |
 | 0.7.3 | 适配平板/宽屏：screenWidthDp≥600 时内容收成 620dp 居中列，顶部留白按比例减半 |
 | 0.7.2 | 全新纯净图标：白底 + 单色蓝「盒中滑杆」，含 Android 13 单色主题图标层 |

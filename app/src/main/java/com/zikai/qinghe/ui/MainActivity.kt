@@ -241,12 +241,13 @@ class MainActivity : BaseActivity() {
         else -> ""
     }
 
-    private fun toastWhy(f: Feature) {
-        val msg = when {
-            f.requiresRoot && !rootOk -> "这个功能要 root：先在 KernelSU / 管理器里授权「OneUI 轻盒」"
-            else -> "当前不可用"
+    private fun toastWhy(f: Feature, detail: String = "") {
+        val base = when {
+            f.requiresRoot && !rootOk -> "要 root 才能生效：先在 KernelSU / 管理器里授权「OneUI 轻盒」"
+            else -> "环境未就绪"
         }
-        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+        val msg = if (detail.isBlank()) base else "$base\n${detail.lineSequence().first().take(60)}"
+        Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
     }
 
     private fun renderFeatures() {
@@ -297,31 +298,29 @@ class MainActivity : BaseActivity() {
                 val sw = Ui.toggle(this)
                 sw.setCheckedWithoutAnimation(enabled)
                 sw.isEnabled = ok
+                // 开关永远可点：环境不满足时也允许开，由功能自己的状态行说明缺什么。
+                // 直接 revert 会让人以为"点了没反应"，之前 Hey Google 就是这个体验。
                 sw.onCheckedChange = { checked ->
-                    if (!activated(feature)) {
-                        sw.setCheckedWithoutAnimation(!checked)
-                        toastWhy(feature)
-                    } else {
-                        FeatureManager.setEnabled(feature, checked)
-                        refreshCard(feature)
-                        ui.postDelayed({ refreshCard(feature) }, 700)
-                    }
+                    FeatureManager.setEnabled(feature, checked)
+                    if (checked && !activated(feature)) toastWhy(feature)
+                    refreshCard(feature)
+                    ui.postDelayed({ refreshCard(feature) }, 700)
                 }
                 card.addView(sw)
             } else {
                 card.addView(Ui.chip(this, if (ok) "工具" else needText(feature), R.color.text_muted))
             }
 
-            val open = if (ok) feature.detailIntent(this) else null
+            val open = feature.detailIntent(this)
             when {
                 open != null -> card.setOnClickListener {
                     Ui.tap(card)
                     startActivity(open)
-                    Unit
                 }
-                !ok -> card.setOnClickListener {
+                else -> card.setOnClickListener {
                     Ui.tap(card)
-                    toastWhy(feature)
+                    val live = runCatching { feature.liveStatus(FeatureManager.context()) }.getOrDefault("")
+                    toastWhy(feature, live)
                 }
             }
             listFeatures.addView(card)
