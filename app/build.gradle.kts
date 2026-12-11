@@ -33,8 +33,8 @@ android {
         applicationId = "com.zikai.qinghe"
         minSdk = 29
         targetSdk = 35
-        versionCode = 18
-        versionName = "0.7.3"
+        versionCode = 19
+        versionName = "0.7.4"
     }
 
     buildTypes {

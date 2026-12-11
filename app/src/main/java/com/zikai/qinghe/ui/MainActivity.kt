@@ -48,6 +48,9 @@ class MainActivity : BaseActivity() {
     @Volatile private var rootOk = false
     @Volatile private var lspOk = false
 
+    /** root 探测是否已经出结果：没出结果前不要把开关锁死 */
+    @Volatile private var rootProbed = false
+
     private val refreshTask = object : Runnable {
         override fun run() {
             refreshStatus()
@@ -196,9 +199,9 @@ class MainActivity : BaseActivity() {
     }
 
     private fun showOtherSheet() {
-        val dark = com.zikai.qinghe.core.AppTheme.isForceDark(this)
+        val mode = com.zikai.qinghe.core.AppTheme.mode(this)
         val items = arrayOf(
-            "始终深色：" + (if (dark) "开" else "关"),
+            "外观：" + com.zikai.qinghe.core.AppTheme.label(mode) + "（点击切换）",
             "Root 诊断",
             "运行日志",
             "隐藏后台通知"
@@ -207,7 +210,9 @@ class MainActivity : BaseActivity() {
             .setItems(items) { _, which ->
                 when (which) {
                     0 -> {
-                        com.zikai.qinghe.core.AppTheme.setForceDark(this, !dark)
+                        com.zikai.qinghe.core.AppTheme.setMode(
+                            this, com.zikai.qinghe.core.AppTheme.next(mode)
+                        )
                         recreate()
                     }
                     1 -> diagnoseRoot()
@@ -224,8 +229,8 @@ class MainActivity : BaseActivity() {
     // ---------------- 功能列表 ----------------
 
     private fun activated(f: Feature): Boolean {
-        if (f.requiresRoot && !rootOk) return false
-        if (f.requiresLsp && !lspOk) return false
+        // LSP 只是"门户抓取"那一条链路的增强手段，不该拿来锁死别的功能
+        if (f.requiresRoot && rootProbed && !rootOk) return false
         return true
     }
 
@@ -238,9 +243,8 @@ class MainActivity : BaseActivity() {
 
     private fun toastWhy(f: Feature) {
         val msg = when {
-            f.requiresRoot && !rootOk -> "未激活：先在 KernelSU / 管理器里给「OneUI 轻盒」授权 root"
-            f.requiresLsp && !lspOk -> "未激活：LSPosed / Vector 尚未注入本应用"
-            else -> "未激活"
+            f.requiresRoot && !rootOk -> "这个功能要 root：先在 KernelSU / 管理器里授权「OneUI 轻盒」"
+            else -> "当前不可用"
         }
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
     }
@@ -361,9 +365,10 @@ class MainActivity : BaseActivity() {
             val lspShort = lspText.substringBefore("（")
             val line = "LSP $lspShort" + (ssid?.takeIf { it.isNotBlank() }?.let { " · ${it.take(12)}" } ?: "")
             ui.post {
-                val activationChanged = rootOk != root || lspOk != lsp
+                val activationChanged = !rootProbed || rootOk != root || lspOk != lsp
                 rootOk = root
                 lspOk = lsp
+                rootProbed = true
                 tvStatusLine.text = line.take(20)
                 tvVersion.text = "OneUI 轻盒 · ${versionName()}"
                 applyBadge(root)
