@@ -1,17 +1,83 @@
 package com.zikai.qinghe.features.wifi
 
 import android.content.Context
+import android.net.wifi.WifiManager
 import com.zikai.qinghe.core.Logs
 import com.zikai.qinghe.core.RootShell
 
 /**
- * 主动连网（需要 root）。
+ * 主动连网（root 增强）。
  *
- * 系统的自动重连只对"自己保存过、且标记为自动加入"的网络生效；开放网络在多数三星机型上
- * 默认不会自动加入，公司这种 ALTATRONIC-OFFICE 就是典型 —— 每次都要手动点一下。
- * 这里用 `cmd wifi connect-network` 代替手点，root 下可直接调系统 shell。
+ * 两条路：
+ *  - 新版系统（One UI 7/8 等）的 `cmd wifi` 带 connect-network，直接指定 SSID 立刻连；
+ *  - 三星 One UI 6.1 等把 connect-network 精简掉了：退化为「系统建议网络 + 打开 WiFi + 触发扫描」，
+ *    由系统自动加入（见 [WifiSuggester]），不靠点屏幕。
  */
 object WifiConnector {
+
+    /** connect-network 是否可用，探测一次即可 */
+    @Volatile
+    private var connectCmd: Boolean? = null
+
+    fun supportsConnectCommand(): Boolean {
+        connectCmd?.let { return it }
+        val ok = runCatching {
+            RootShell.exec("cmd wifi help").contains("connect-network")
+        }.getOrDefault(false)
+        connectCmd = ok
+        Logs.i("wifi", "cmd wifi connect-network 可用=$ok")
+        return ok
+    }
+
+    private fun wm(ctx: Context): WifiManager? =
+        ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+
+    fun isWifiEnabled(ctx: Context): Boolean =
+        runCatching { wm(ctx)?.isWifiEnabled == true }.getOrDefault(false)
+
+    /**
+     * 确保 WiFi 处于打开状态（被手动关掉时强制打开）。
+     * root 用 `cmd wifi set-wifi-enabled enabled`（Samsung 6.1 实测可用），无 root 退回系统 API。
+     */
+    fun ensureWifiOn(ctx: Context): Boolean {
+        if (isWifiEnabled(ctx)) return true
+        Logs.i("wifi", "WiFi 处于关闭状态，自动强制打开")
+        if (RootShell.isAvailable()) {
+            RootShell.exec("cmd wifi set-wifi-enabled enabled")
+        } else {
+            runCatching { wm(ctx)?.isWifiEnabled = true }
+        }
+        // 开关状态是异步刷新的，稍等系统落状态，避免 3 秒巡检重复触发
+        repeat(12) {
+            if (isWifiEnabled(ctx)) return true
+            Thread.sleep(250)
+        }
+        return isWifiEnabled(ctx)
+    }
+
+    /** 触发一次主动扫描，让系统尽快发现保存过/建议过的网络并自动加入 */
+    fun startScan(ctx: Context) {
+        if (RootShell.isAvailable()) {
+            RootShell.exec("cmd wifi start-scan")
+        } else {
+            runCatching { @Suppress("DEPRECATION") wm(ctx)?.startScan() }
+        }
+    }
+
+    /**
+     * 重建一次 WiFi 连接（关→开），用于门户登录成功后让系统 NetworkMonitor
+     * 重新验证网络并清掉「登录到 WLAN 网络」通知/感叹号。会话按 MAC 保持，重连不会掉登录。
+     */
+    fun bounceWifi(ctx: Context): Boolean {
+        if (!RootShell.isAvailable()) return false
+        Logs.i("wifi", "重建 WiFi 连接以触发系统重新验证")
+        RootShell.exec("cmd wifi set-wifi-enabled disabled")
+        Thread.sleep(1_200)
+        RootShell.exec("cmd wifi set-wifi-enabled enabled")
+        Thread.sleep(800)
+        startScan(ctx)
+        return true
+    }
 
     /**
      * 扫描结果里有没有这个 SSID。
@@ -34,21 +100,29 @@ object WifiConnector {
 
     /**
      * 发起连接。返回是否"命令成功"（真正的连上还要等系统回调）。
-     * 开放网络不传密码；其余按 wpa2 传，失败再退回 wpa3（有的企业网是 WPA3 过渡模式）。
+     * 开放网络不传密码；WPA2 先试 wpa2，失败再退回 wpa3。
+     * 不支持 connect-network 的机型交给建议网络自动连，返回 false 由调用方继续等待回调。
      */
-    fun connect(account: WifiAccount): Boolean {
+    fun connect(ctx: Context, account: WifiAccount): Boolean {
         val ssid = account.ssid.trim()
         if (ssid.isBlank()) return false
 
+        if (!supportsConnectCommand()) {
+            WifiSuggester.sync(ctx)
+            ensureWifiOn(ctx)
+            startScan(ctx)
+            return false
+        }
+
+        val pwd = account.password
+        val wifiPsk = account.security != "open" && pwd.length in 8..63
         val commands = buildList {
-            if (account.security == "open") {
+            if (!wifiPsk) {
                 add("cmd wifi connect-network \"$ssid\" open")
-            } else {
-                val pwd = account.password
-                if (pwd.isNotBlank()) {
-                    add("cmd wifi connect-network \"$ssid\" wpa2 \"$pwd\"")
-                    add("cmd wifi connect-network \"$ssid\" wpa3 \"$pwd\"")
-                }
+            }
+            if (wifiPsk) {
+                add("cmd wifi connect-network \"$ssid\" wpa2 \"$pwd\"")
+                add("cmd wifi connect-network \"$ssid\" wpa3 \"$pwd\"")
             }
         }
 

@@ -40,6 +40,17 @@ class WifiAutoLoginService : Service() {
     private lateinit var client: PortalClient
     private var callback: ConnectivityManager.NetworkCallback? = null
     private var heartbeat: Job? = null
+    private var netKeeper: Job? = null
+
+    /** 正在执行「关→开 WiFi」重新验证，巡检此时不要抢着再开 */
+    @Volatile
+    private var bouncing = false
+
+    /** 为刷新系统验证而重连后，短时间内再登录不按"被顶号"退避 */
+    @Volatile
+    private var suppressKickUntil = 0L
+
+    private var lastBounceAt = 0L
 
     /** 上次尝试"主动连网"的时间，避免反复调 shell */
     private var lastConnectTryAt = 0L
@@ -96,6 +107,14 @@ class WifiAutoLoginService : Service() {
             )
         }.onFailure { Logs.w("wifi", "注册亮屏广播失败: ${it.message}") }
         startHeartbeat()
+        startNetKeeper()
+        scope.launch {
+            // 开关打开即强制打开 WiFi 并把已保存网络登记为系统建议网络
+            runCatching {
+                WifiConnector.ensureWifiOn(this@WifiAutoLoginService)
+                WifiSuggester.sync(this@WifiAutoLoginService)
+            }.onFailure { Logs.w("wifi", "初始化自动连网失败: ${it.message}") }
+        }
         running = true
         setEvent("服务已启动，等待网络事件")
     }
@@ -119,6 +138,7 @@ class WifiAutoLoginService : Service() {
         runCatching { callback?.let { cm.unregisterNetworkCallback(it) } }
         runCatching { unregisterReceiver(screenOnReceiver) }
         heartbeat?.cancel()
+        netKeeper?.cancel()
         scope.cancel()
         lastEvent = "服务已停止"
         super.onDestroy()
@@ -281,7 +301,7 @@ class WifiAutoLoginService : Service() {
 
             // 刚登录成功没多久又被拦 → 基本可以确定是同一账号在另一台设备上登录，把本机顶了。
             // 这时候继续重登只会互相踢，干脆让位：指数退避 + 随机抖动。
-            if (lastOkAt > 0 && now - lastOkAt < KICK_WINDOW_MS) {
+            if (lastOkAt > 0 && now - lastOkAt < KICK_WINDOW_MS && now >= suppressKickUntil) {
                 kickCount++
                 val waitMs = backoffMs(kickCount)
                 backoffUntil = now + waitMs
@@ -302,14 +322,15 @@ class WifiAutoLoginService : Service() {
                 Logs.i("wifi", result.message)
                 if (!result.detail.isBlank()) Logs.i("wifi", result.detail.replace("\n", " | "))
                 setEvent("已登录 ${ssid ?: ""}".trim(), notify = true)
+                scheduleRevalidate(net)
             } else {
                 attempts++
                 Logs.w("wifi", "登录失败 ${attempts}/$MAX_ATTEMPTS：${result.message}")
                 if (!result.detail.isBlank()) Logs.w("wifi", result.detail.replace("\n", " | "))
                 setEvent("登录失败 ${attempts}/$MAX_ATTEMPTS：${result.message}", notify = true)
                 if (attempts >= 3 && RootShell.isAvailable()) {
-                    Logs.i("wifi", "root：触发 WiFi 重连")
-                    RootShell.exec("cmd wifi reconnect")
+                    Logs.i("wifi", "root：重建 WiFi 连接")
+                    WifiConnector.bounceWifi(this)
                 }
             }
         } finally {
@@ -317,36 +338,131 @@ class WifiAutoLoginService : Service() {
         }
     }
 
-    /** 指数退避：1→2→4→8→15 分钟封顶，再加 0~30s 抖动错开两台设备的重试时刻 */
     /**
-     * 主动连网：只处理配置里勾了"自动连接"的网络，且 60 秒内不重复尝试。
-     * 当前已连着别的可用 WiFi 时不插一脚 —— 不抢用户正在用的网。
+     * 自动连接已保存密码的 WiFi（包括不需要门户、只需 WiFi 密码的家庭网络）。
+     * 总开关打开期间：WiFi 必须开着；只要当前不在目标网络（或当前网络没网）就尝试连上目标。
      */
     private fun tryAutoConnect(currentSsid: String?, reason: String) {
-        if (!RootShell.isAvailable()) return
+        val targets = WifiAccounts.autoConnectTargets(this)
+        // 没开 WiFi 也要先把 WiFi 打开：系统会自己连它保存过的网络，建议网络由系统自动加入
+        if (!WifiConnector.isWifiEnabled(this)) {
+            WifiConnector.ensureWifiOn(this)
+        }
         val now = SystemClock.elapsedRealtime()
         if (now - lastConnectTryAt < CONNECT_INTERVAL_MS) return
-
-        val targets = WifiAccounts.autoConnectTargets(this)
-        if (targets.isEmpty()) return
-
-        // 已经连在目标网络（或任意一个已配置网络）上，就不用连
-        val connectedElsewhere = !currentSsid.isNullOrBlank() &&
-            (targets.any { it.key == currentSsid.trim().lowercase() } ||
-                NetUtil.wifiNetwork(cm) != null)
-        if (connectedElsewhere) return
-
         lastConnectTryAt = now
-        targets.forEach { target ->
-            if (!WifiConnector.visible(this, target.ssid)) return@forEach
-            Logs.i("wifi", "自动连接触发（$reason）：${target.ssid}")
-            if (WifiConnector.connect(target)) {
-                setEvent("正在连接 ${target.ssid}", notify = true)
-                return
+
+        val connectedNet = NetUtil.wifiNetwork(cm)
+        val connected = connectedNet != null
+        val ssidNow = currentSsid ?: NetUtil.ssid(this)
+        val onTarget = !ssidNow.isNullOrBlank() &&
+            targets.any { it.ssid.trim().equals(ssidNow.trim(), ignoreCase = true) }
+        val hasInternet = connectedNet?.let { NetUtil.validated(cm, it) } == true
+        // 已经连在目标网络上，或连着一个能正常上网的网络：不打断用户
+        if (connected && (onTarget || hasInternet)) return
+
+        // 没 root 时只能靠系统：建议网络 + 扫描；有 root 再叠加 connect-network（若机型支持）
+        WifiSuggester.sync(this)
+        WifiConnector.startScan(this)
+
+        if (RootShell.isAvailable() && WifiConnector.supportsConnectCommand()) {
+            targets.forEach { target ->
+                if (!WifiConnector.visible(this, target.ssid)) return@forEach
+                Logs.i("wifi", "自动连接触发（$reason）：${target.ssid}")
+                if (WifiConnector.connect(this, target)) {
+                    setEvent("正在连接 ${target.ssid}")
+                    return
+                }
+            }
+        } else if (targets.isNotEmpty()) {
+            Logs.i("wifi", "自动连接触发（$reason）：系统建议网络自动加入（${targets.joinToString { it.ssid }}）")
+            setEvent("正在自动连接已保存的 WiFi")
+        }
+    }
+
+    /**
+     * 无人值守巡检（3 秒一次，纯内存判断，不频繁起 root）：
+     *  - WiFi 被手动关闭 → 立刻强制打开；
+     *  - WiFi 开着但未连上 → 定期触发扫描 + 同步建议网络，让系统自动连上已保存/建议网络。
+     */
+    private fun startNetKeeper() {
+        netKeeper = scope.launch {
+            var lastNudgeAt = 0L
+            while (isActive) {
+                val enabled = runCatching {
+                    FeatureManager.byId("wifi_autologin")?.let { FeatureManager.isEnabled(it) } ?: false
+                }.getOrDefault(false)
+                if (enabled && !bouncing) {
+                    if (!WifiConnector.isWifiEnabled(this@WifiAutoLoginService)) {
+                        val ok = WifiConnector.ensureWifiOn(this@WifiAutoLoginService)
+                        Logs.i("wifi", "巡检：WiFi 被关闭，强制打开=$ok")
+                        setEvent("已自动重新打开 WiFi")
+                        lastNudgeAt = 0L
+                    } else if (NetUtil.wifiNetwork(cm) == null) {
+                        val now = SystemClock.elapsedRealtime()
+                        if (now - lastNudgeAt >= NUDGE_INTERVAL_MS) {
+                            lastNudgeAt = now
+                            runCatching {
+                                WifiSuggester.sync(this@WifiAutoLoginService)
+                                WifiConnector.startScan(this@WifiAutoLoginService)
+                            }
+                            val targets = WifiAccounts.autoConnectTargets(this@WifiAutoLoginService)
+                            if (WifiConnector.supportsConnectCommand() && RootShell.isAvailable()) {
+                                targets.forEach { t ->
+                                    if (WifiConnector.visible(this@WifiAutoLoginService, t.ssid)) {
+                                        WifiConnector.connect(this@WifiAutoLoginService, t)
+                                    }
+                                }
+                            }
+                            if (targets.isNotEmpty()) setEvent("正在自动连接已保存的 WiFi")
+                        }
+                    } else {
+                        lastNudgeAt = 0L
+                    }
+                }
+                delay(3_000)
             }
         }
     }
 
+    /**
+     * 门户登录成功后，系统 NetworkMonitor 可能仍停在「门户」状态（通知不消、WiFi 感叹号）。
+     * 等几秒确认仍未被系统标记 VALIDATED 时，重建一次 WiFi 连接让系统重新验证；
+     * 门户会话按 MAC/IP 保留，重连后探测直接 204，系统自动清通知并去掉感叹号。
+     */
+    private fun scheduleRevalidate(net: Network?) {
+        val target = net ?: return
+        scope.launch {
+            delay(4_500)
+            val enabled = runCatching {
+                FeatureManager.byId("wifi_autologin")?.let { FeatureManager.isEnabled(it) } ?: false
+            }.getOrDefault(false)
+            if (!enabled) return@launch
+            val caps = runCatching { cm.getNetworkCapabilities(target) }.getOrNull() ?: return@launch
+            if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) return@launch
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastBounceAt < BOUNCE_COOLDOWN_MS) return@launch
+            if (!RootShell.isAvailable()) {
+                Logs.w("wifi", "系统仍标记门户但无 root，无法重建 WiFi 触发重新验证")
+                return@launch
+            }
+            lastBounceAt = now
+            suppressKickUntil = now + 120_000L
+            bouncing = true
+            Logs.i("wifi", "系统仍标记未验证/门户 → 重建 WiFi 触发系统重新验证")
+            setEvent("正在刷新系统网络验证…")
+            try {
+                WifiSuggester.sync(this@WifiAutoLoginService)
+                WifiConnector.bounceWifi(this@WifiAutoLoginService)
+            } catch (e: Exception) {
+                Logs.w("wifi", "重建 WiFi 失败: ${e.message}")
+            } finally {
+                bouncing = false
+            }
+        }
+    }
+
+    /** 指数退避：1→2→4→8→15 分钟封顶，再加 0~30s 抖动错开两台设备的重试时刻 */
     private fun backoffMs(n: Int): Long {
         val base = BACKOFF_BASE_MS shl (minOf(n - 1, 5))
         val capped = minOf(base, BACKOFF_MAX_MS)
@@ -381,6 +497,12 @@ class WifiAutoLoginService : Service() {
         /** 已确认「无门户」的网络：30 × 120s = 1 小时才做一次兜底探测 */
         private const val OPEN_PROBE_TICKS = 30
         private const val MIN_INTERVAL_MS = 8_000L
+
+        /** 断网时触发扫描/自动连接的最小间隔 */
+        private const val NUDGE_INTERVAL_MS = 15_000L
+
+        /** 为刷新系统验证而重连 WiFi 的最小间隔，防止异常时来回抖动 */
+        private const val BOUNCE_COOLDOWN_MS = 300_000L
         private const val COOLDOWN_MS = 300_000L
         private const val MAX_ATTEMPTS = 8
 

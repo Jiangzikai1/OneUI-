@@ -92,6 +92,22 @@ object NetUtil {
         return null
     }
 
+
+    fun validated(cm: ConnectivityManager, network: Network?): Boolean {
+        val caps = cm.getNetworkCapabilities(network ?: return false) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
+
+    /** 当前已连接 WiFi 的安全类型：0=开放，其余按 wpa2 处理；读不到默认 open */
+    fun currentSecurityType(ctx: Context): String = runCatching {
+        if (RootShell.isAvailable()) {
+            val out = RootShell.exec("cmd wifi status")
+            val m = Regex("Security type:\\s*(\\d+)").find(out)
+            if (m != null) return@runCatching if (m.groupValues[1] == "0") "open" else "wpa2"
+        }
+        "open"
+    }.getOrDefault("open")
+
     fun connected(cm: ConnectivityManager): Boolean {
         val caps = cm.getNetworkCapabilities(cm.activeNetwork ?: return false) ?: return false
         return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)

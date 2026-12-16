@@ -105,9 +105,15 @@ object WifiAccounts {
         return all.firstOrNull { it.ssid.isBlank() && it.ready }
     }
 
-    /** 需要在后台主动去连的网络 */
+    /**
+     * 需要在后台主动去连的网络。
+     * 总开关打开期间对所有已保存的网络生效：只要填了 SSID，开放网络或带密码（家庭 WiFi 密码）就自动连，
+     * 不再依赖单条账号的 autoConnect 开关（历史数据兼容）。
+     */
     fun autoConnectTargets(ctx: Context): List<WifiAccount> =
-        loadAll(ctx).filter { it.autoConnect && it.ssid.isNotBlank() }
+        loadAll(ctx).filter {
+            it.ssid.isNotBlank() && (it.security == "open" || it.password.isNotBlank())
+        }
 
     // ---------------- v1 迁移 ----------------
 

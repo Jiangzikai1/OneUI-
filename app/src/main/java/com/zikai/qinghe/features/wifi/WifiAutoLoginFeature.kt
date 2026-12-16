@@ -31,6 +31,7 @@ class WifiAutoLoginFeature : Feature {
 
     override fun onDisable(ctx: FeatureContext) {
         WifiAutoLoginService.stop(ctx.app)
+        WifiSuggester.clear(ctx.app)
     }
 
     override fun detailIntent(ctx: Context): Intent = Intent(ctx, WifiDetailActivity::class.java)

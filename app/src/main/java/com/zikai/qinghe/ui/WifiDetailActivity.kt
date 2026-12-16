@@ -15,6 +15,7 @@ import com.zikai.qinghe.features.wifi.NetUtil
 import com.zikai.qinghe.features.wifi.WifiAccount
 import com.zikai.qinghe.features.wifi.WifiAccounts
 import com.zikai.qinghe.features.wifi.WifiAutoLoginService
+import com.zikai.qinghe.features.wifi.WifiSuggester
 
 /**
  * WiFi 账号管理：一个 SSID 一套账号，公司、宿舍各存一份，走到哪套自动用哪套。
@@ -55,7 +56,7 @@ class WifiDetailActivity : BaseActivity() {
             row.isClickable = true
             row.setOnClickListener {
                 Ui.tap(row)
-                showEditor(exist ?: WifiAccount(ssid = ssid, security = "open"), existing = exist != null)
+                showEditor(exist ?: WifiAccount(ssid = ssid, security = NetUtil.currentSecurityType(this), autoConnect = true), existing = exist != null)
             }
             val g = Ui.Group(this)
             g.addRow(row)
@@ -76,9 +77,9 @@ class WifiDetailActivity : BaseActivity() {
                     this,
                     account.ssid.ifBlank { "任意门户 WiFi" },
                     buildString {
-                        append(account.login.ifBlank { "未填账号" })
+                        append(account.login.ifBlank { if (account.security == "open") "未填账号" else "仅 WiFi 密码" })
                         if (account.security == "open") append(" · 开放网络")
-                        if (account.autoConnect) append(" · 自动连接")
+                        if (account.ssid.isNotBlank()) append(" · 自动连接")
                     }
                 )
                 val dot = View(this).apply {
@@ -138,7 +139,7 @@ class WifiDetailActivity : BaseActivity() {
         })
         card.addView(texts, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
-        if (account.autoConnect) card.addView(Ui.chip(this, "自动连", R.color.switch_on))
+        card.addView(Ui.chip(this, if (account.ssid.isNotBlank()) "自动连" else "门户", R.color.switch_on))
         card.setOnClickListener {
             Ui.tap(card)
             showEditor(account, existing = true)
@@ -155,8 +156,8 @@ class WifiDetailActivity : BaseActivity() {
         content.addView(Ui.pageHeader(this, if (original.ssid.isBlank()) "新增网络" else "编辑网络") { showList() })
 
         val fSsid = field(content, "SSID（网络名）", original.ssid, InputType.TYPE_CLASS_TEXT)
-        val fLogin = field(content, "账号", original.login, InputType.TYPE_CLASS_TEXT)
-        val fPwd = field(content, "密码", original.password,
+        val fLogin = field(content, "账号（门户登录用，家庭 WiFi 可留空）", original.login, InputType.TYPE_CLASS_TEXT)
+        val fPwd = field(content, "密码（WiFi 连接密码 / 门户密码）", original.password,
             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
         val etSsid = fSsid.edit
         val etLogin = fLogin.edit
@@ -197,15 +198,12 @@ class WifiDetailActivity : BaseActivity() {
         var autoLogin = original.autoLogin
         content.addView(switchRow("自动登录", "联网后自动提交账号", autoLogin) { autoLogin = it; true })
 
-        var autoConnect = original.autoConnect
-        content.addView(switchRow("自动连接", "不在线时主动连这个网络（需 root）", autoConnect) { on ->
-            if (on && !RootShell.isAvailable()) {
-                UiFeedback.toast("需要 root 才能主动连网")
-                false
-            } else {
-                autoConnect = on
-                true
-            }
+        // 自动连接统一跟随主页总开关：保存的 WiFi（含仅密码的家庭网络）都会自动连
+        content.addView(Ui.title(this, "保存后随总开关自动连接：WiFi 关闭会被自动打开，离开范围自动重连", 12f).apply {
+            setTextColor(getColor(R.color.text_muted))
+            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
+            setPadding(Ui.dp(this@WifiDetailActivity, 4f), Ui.dp(this@WifiDetailActivity, 2f),
+                Ui.dp(this@WifiDetailActivity, 4f), Ui.dp(this@WifiDetailActivity, 8f))
         })
 
         val save = Ui.row(this).apply {
@@ -223,13 +221,14 @@ class WifiDetailActivity : BaseActivity() {
                     login = etLogin.text.toString().trim(),
                     password = etPwd.text.toString(),
                     autoLogin = autoLogin,
-                    autoConnect = autoConnect
+                    autoConnect = true
                 )
                 // 改了 SSID 先把旧的那条删掉，避免留下空壳
                 if (original.ssid.isNotBlank() && original.key != next.key) {
                     WifiAccounts.remove(this@WifiDetailActivity, original.key)
                 }
                 WifiAccounts.upsert(this@WifiDetailActivity, next)
+                Thread { WifiSuggester.sync(this@WifiDetailActivity, force = true) }.start()
                 if (WifiAutoLoginService.running) {
                     WifiAutoLoginService.stop(this@WifiDetailActivity)
                     WifiAutoLoginService.start(this@WifiDetailActivity)
@@ -254,6 +253,7 @@ class WifiDetailActivity : BaseActivity() {
                 setOnClickListener {
                     Ui.tap(this)
                     WifiAccounts.remove(this@WifiDetailActivity, original.key)
+                    Thread { WifiSuggester.sync(this@WifiDetailActivity, force = true) }.start()
                     UiFeedback.toast("已删除")
                     showList()
                 }
