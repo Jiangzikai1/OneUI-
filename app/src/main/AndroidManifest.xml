@@ -101,6 +101,15 @@
         </service>
 
         <service
+            android:name=".features.bypass.BypassChargeService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="samsung_charging_bypass_control" />
+        </service>
+
+        <service
             android:name=".features.wifi.WifiAutoLoginService"
             android:exported="false"
             android:foregroundServiceType="specialUse">

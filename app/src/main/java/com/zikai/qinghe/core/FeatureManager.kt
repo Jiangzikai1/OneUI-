@@ -1,6 +1,7 @@
 package com.zikai.qinghe.core
 
 import android.content.Context
+import com.zikai.qinghe.features.bypass.BypassChargeFeature
 import com.zikai.qinghe.features.eq.SpeakerEqFeature
 import com.zikai.qinghe.features.cmc.CmcRouteFeature
 import com.zikai.qinghe.features.hotword.HotwordFeature
@@ -24,6 +25,7 @@ object FeatureManager {
         ctx = FeatureContext(app.applicationContext)
         // ---- 在这里注册功能，WiFi 自动登录是第一个 ----
         register(WifiAutoLoginFeature())
+        register(BypassChargeFeature())
         register(CmcRouteFeature())
         // 蓝牙联动（拉起/停掉 HXaudio）已被"扬声器均衡"取代：调音现在自己做，
         // 不再需要外部进程配合；相关代码留在 features/btlink 下未注册，随时可恢复。

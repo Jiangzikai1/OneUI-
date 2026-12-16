@@ -14,6 +14,7 @@
 |---|---|---|
 | WiFi 网页认证自动登录 | 探测 captive portal，自动提交账号密码；双设备被顶号时退避让位 | 可选 root / LSPosed |
 | 扬声器均衡 | 10 段 EQ + 低频压缩（MBC），蓝牙连接自动还原原厂 | 无 |
+| 全局旁路充电 | 不玩游戏也保持插电直供：优先写 `pass_through` 硬件旁路；S21 等无该节点的机型自动改用 `batt_full_capacity` 截止充电，电池电流归零、系统由充电器供电，20% 以下自动恢复充电 | root |
 | 跨设备通话路由（CMC） | 港版/国行混刷后本机 relay，让平板也能接打电话 | root |
 | Hey Google 热词（国行开启） | 逐项体检 + 绑定默认助手 | root + Zygisk 模块 |
 
@@ -56,6 +57,7 @@ git tag v0.4.3 && git push origin v0.4.3
 
 | 版本 | 变更 |
 |---|---|
+| 0.8.0 | 新增「全局旁路充电」：全局保持三星旁路充电状态（硬件 `pass_through` 优先；S21 等无节点机型回退到 `batt_full_capacity` 截止直供），随插拔/重启自动维护，关闭即恢复；内置 20% 安全回充 |
 | 0.7.6 | 开关一律可点（不再 isEnabled=false，此前 Hey Google 因此“点了没反应”）；外部输出判定改为零权限的设备类型表，覆盖音频分享/BLE 广播 |
 | 0.7.5 | 修复蓝牙连接后均衡器仍挂载（改用 AudioManager 路由判断，不再依赖 BLUETOOTH_CONNECT 权限）；功能开关不再因环境缺失而回弹 |
 | 0.7.4 | 外观改三态（始终深色/始终浅色/跟随系统）；修复 attachBaseContext 取 applicationContext 导致的启动 NPE；LSP 不再门控功能开关 |
