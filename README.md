@@ -47,6 +47,9 @@ export JAVA_HOME=/path/to/jdk-17
 git tag v0.4.3 && git push origin v0.4.3
 ```
 
+> **每次发版必须 commit + tag 一起推**：改完 `app/build.gradle.kts` 的 `versionName`/`versionCode` 并更新本文件版本记录后，
+> 必须同步打对应的 `vX.Y.Z` tag 并 `git push origin main --tags`。只推 commit 不会触发工作流，Release 里就没有新的 APK。
+
 签名证书 `keystore/debug.keystore` 随仓库一起提供，并在 `app/build.gradle.kts` 里显式指定
 （不依赖 `$HOME/.android` 的默认证书）。这样本地与 CI 签出的指纹完全一致：
 `0D:E7:87:…:F0:6C`，可以直接覆盖安装，不会丢已保存的 WiFi 账号。
