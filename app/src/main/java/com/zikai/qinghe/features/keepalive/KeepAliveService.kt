@@ -24,11 +24,6 @@ class KeepAliveService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (!KeepAlive.isEnabled(this)) {
-            Logs.i("keep", "保活开关未开启，服务自行退出")
-            stopSelf()
-            return START_NOT_STICKY
-        }
         KeepAlive.ensureSchedules(this)
         Thread {
             runCatching { FeatureManager.startEnabledFeatures(onlyMissing = true) }
@@ -45,10 +40,8 @@ class KeepAliveService : Service() {
 
     override fun onDestroy() {
         running = false
-        if (KeepAlive.isEnabled(this)) {
-            Logs.w("keep", "保活服务被销毁，安排重新拉起")
-            KeepAlive.armRestart(this, 5_000L)
-        }
+        Logs.w("keep", "保活服务被销毁，安排重新拉起")
+        KeepAlive.armRestart(this, 5_000L)
         super.onDestroy()
     }
 

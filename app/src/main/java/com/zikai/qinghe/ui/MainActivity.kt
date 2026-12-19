@@ -24,6 +24,7 @@ import com.zikai.qinghe.core.RootShell
 import com.zikai.qinghe.core.UiFeedback
 import com.zikai.qinghe.features.wifi.NetUtil
 import com.zikai.qinghe.features.wifi.NotificationHelper
+import com.zikai.qinghe.features.keepalive.KeepAlive
 import com.zikai.qinghe.features.wifi.WifiAutoLoginService
 
 /**
@@ -200,7 +201,9 @@ class MainActivity : BaseActivity() {
 
     private fun showOtherSheet() {
         val mode = com.zikai.qinghe.core.AppTheme.mode(this)
+        val keepStatus = KeepAlive.statusText(this)
         val items = arrayOf(
+            "值守状态：$keepStatus",
             "外观：" + com.zikai.qinghe.core.AppTheme.label(mode) + "（点击切换）",
             "Root 诊断",
             "运行日志",
@@ -209,15 +212,16 @@ class MainActivity : BaseActivity() {
         AlertDialog.Builder(this)
             .setItems(items) { _, which ->
                 when (which) {
-                    0 -> {
+                    0 -> UiFeedback.toast("无人值守：$keepStatus\n默认常驻运行，无法关闭")
+                    1 -> {
                         com.zikai.qinghe.core.AppTheme.setMode(
                             this, com.zikai.qinghe.core.AppTheme.next(mode)
                         )
                         recreate()
                     }
-                    1 -> diagnoseRoot()
-                    2 -> startActivity(Intent(this, LogActivity::class.java))
-                    3 -> runCatching {
+                    2 -> diagnoseRoot()
+                    3 -> startActivity(Intent(this, LogActivity::class.java))
+                    4 -> runCatching {
                         startActivity(NotificationHelper.channelSettings(this))
                         UiFeedback.toast("把「后台运行」关掉即可，功能不受影响")
                     }.onFailure { UiFeedback.toast("无法打开通知设置") }
@@ -365,13 +369,14 @@ class MainActivity : BaseActivity() {
             val lspText = LspState.describe(this)
             // 设置卡的副标题只放"一句话状态"，太长就截断，避免出现省略号
             val lspShort = lspText.substringBefore("（")
-            val line = "LSP $lspShort" + (ssid?.takeIf { it.isNotBlank() }?.let { " · ${it.take(12)}" } ?: "")
+            val keepShort = if (com.zikai.qinghe.features.keepalive.KeepAliveService.running) "值守中" else "值守启动"
+            val line = "$keepShort · LSP $lspShort" + (ssid?.takeIf { it.isNotBlank() }?.let { " · ${it.take(12)}" } ?: "")
             ui.post {
                 val activationChanged = !rootProbed || rootOk != root || lspOk != lsp
                 rootOk = root
                 lspOk = lsp
                 rootProbed = true
-                tvStatusLine.text = line.take(20)
+                tvStatusLine.text = line.take(30)
                 tvVersion.text = "OneUI 轻盒 · ${versionName()}"
                 applyBadge(root)
                 if (activationChanged) renderFeatures() else refreshAllCards()

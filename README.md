@@ -15,9 +15,16 @@
 | WiFi 网页认证自动登录 | 探测 captive portal，自动提交账号密码；无人值守强制开 WiFi、自动连已保存网络（含仅 WiFi 密码的家庭网）；双设备被顶号时退避让位 | 可选 root / LSPosed |
 | 扬声器均衡 | 10 段 EQ + 低频压缩（MBC），蓝牙连接自动还原原厂 | 无 |
 | 全局旁路充电 | 不玩游戏也保持插电直供：优先写 `pass_through` 硬件旁路；S21 等无该节点的机型自动改用 `batt_full_capacity` 截止充电，电池电流归零、系统由充电器供电，20% 以下自动恢复充电 | root |
-| 无人值守保活 | 开机自启 / 进程被杀自动拉起全部已开启功能：Alarm 每 60 秒自检 + JobScheduler 兜底 + START_STICKY 前台守护 + KernelSU service.d 看门狗脚本 + root doze/standby/appops 放行 | root 增强 |
 | 跨设备通话路由（CMC） | 港版/国行混刷后本机 relay，让平板也能接打电话 | root |
 | Hey Google 热词（国行开启） | 逐项体检 + 绑定默认助手 | root + Zygisk 模块 |
+
+
+## 无人值守守卫（默认常驻，不可关闭）
+
+- 开机自启、进程/服务被杀拉起全部已开启功能；主界面不再提供开关（已从功能卡片移除）
+- 多层兜底：`BOOT_COMPLETED`/更新/解锁广播 + 前台 `START_STICKY` 守护 + 每分钟 Alarm 自检 + 15 分钟 JobScheduler + root 下 KernelSU `service.d` 看门狗脚本与 doze/standby/appops/精确闹钟放行
+- **值守状态只在「设置」里查看**：主页点设置卡片，第一行即「值守状态：值守中 · 60 秒自检（· root看门狗在线）」，只读不可关
+- 实现细节：`features/keepalive/KeepAlive.kt` 全量常驻逻辑；`KeepAliveService`/`KeepAliveReceiver`/`KeepAliveJobService`
 
 ### 扬声器均衡为什么自己写
 
@@ -61,6 +68,7 @@ git tag v0.4.3 && git push origin v0.4.3
 
 | 版本 | 变更 |
 |---|---|
+| 0.8.3 | 无人值守保活改为默认常驻、无法关闭，主界面移除开关，值守状态收进「设置」只读展示；门户登录支持华为/华三 HTTPS 自签交换机门户（/simple/view/login.html、POST /login.cgi 的 UserName/Password/Edition=0），并记录响应 ErrorMsg/body 方便排查「没找到登录表」 |
 | 0.8.2 | 新增「无人值守保活」：开机/更新/解锁自启全部功能，进程或服务被杀自动补拉；WiFi 自动连接修复：系统保存但被禁用的开放热点（如 APEX_BUILDING_B）自动用 connect-network 拉起、通配门户账号记住上次门户 SSID，WiFi 被关 3 秒内强制打开并立即尝试连接 |
 | 0.8.1 | WiFi 自动登录改为无人值守：总开关打开即强制开启 WiFi（被手动关闭 3 秒内自动重开）、自动连接所有已保存的 WiFi（含只需 WiFi 密码的家庭网络，用系统 WifiNetworkSuggestion + root 自动批准）；门户登录后若系统仍卡在「登录到 WLAN 网络」/感叹号，自动重建一次 WiFi 让系统重新验证并清掉通知 |
 | 0.8.0 | 新增「全局旁路充电」：全局保持三星旁路充电状态（硬件 `pass_through` 优先；S21 等无节点机型回退到 `batt_full_capacity` 截止直供），随插拔/重启自动维护，关闭即恢复；内置 20% 安全回充 |

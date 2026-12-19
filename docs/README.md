@@ -37,8 +37,7 @@ export JAVA_HOME=/c/Users/M00056619/tools/jdk-17.0.21.1+2
 |---|---|---|---|
 | `wifi_autologin` | WiFi 网页认证自动登录 | 无（root 可选增强） | **已在 SM-X810 / Android 17 实测通过** |
 | `ksu_module` | KernelSU 模块管家 | root | 已实现，本机 root 未启用未验证 |
-| `bypass_charge` | 全局旁路充电 | root | **已在 SM-G9980 / One UI 6.1 实测**（EMULATED 路径；HARDWARE 路径待 S22+ 机型验证） |
-| `auto_keepalive` | 无人值守保活（开机自启/被杀拉起/关 WiFi 重连） | root 增强（无 root 也可用） | **已在 SM-S9280 / One UI 8.5 实测**：强停 12s 恢复、kill 2-3s 恢复、关 WiFi 24s 连回、重启自动恢复 |
+| `bypass_charge` | 全局旁路充电 | root（S24 上临时 root 重启失效时会显示需要 root） | **已在 SM-G9980 / One UI 6.1 实测**（EMULATED 路径；HARDWARE 路径待 S22+ 机型验证） |
 | `cmc_route` | 跨设备通话路由（CMC） | root + iptables | 已实现，本机 root 未启用未验证 |
 | `hotword` | Hey Google 热词（国行） | root（仅部分能力） | 只做能做的部分，见拆解文档 |
 

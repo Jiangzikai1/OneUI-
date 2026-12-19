@@ -8,6 +8,13 @@ import com.zikai.qinghe.core.Logs
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.security.SecureRandom
+import javax.net.ssl.HostnameVerifier
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLSocketFactory
+import javax.net.ssl.X509TrustManager
+import java.security.cert.X509Certificate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -224,10 +231,17 @@ class PortalClient(private val ctx: Context) {
             ?: return Result(false, "登录请求失败（连接异常）", trail.toString())
 
         val state = post.headers["x-auth-state"]
-        trail.append("响应 HTTP ${post.code}, X-Auth-State=${state ?: "无"}\n")
-        val ok = state?.equals("true", true) == true || isOnlinePage(post.body) || verifyOnline()
+        val bodyTrim = post.body.trim()
+        val huaweiErr = Regex("ErrorMsg=([0-9A-Za-z]+)").find(bodyTrim)?.groupValues?.get(1)
+        val huaweiOk = huaweiErr == null && (
+            bodyTrim.contains("location=", true) || bodyTrim.contains("sid=", true)
+            )
+        trail.append("响应 HTTP ${post.code}, X-Auth-State=${state ?: "无"}, body=${bodyTrim.take(120)}\n")
+        val ok = huaweiOk || state?.equals("true", true) == true ||
+            isOnlinePage(post.body) || (huaweiErr == null && verifyOnline())
         val msg = when {
             ok -> "登录成功"
+            huaweiErr != null -> "门户拒绝登录（ErrorMsg=$huaweiErr）"
             state != null -> "门户拒绝登录（X-Auth-State=$state）"
             else -> "登录失败（HTTP ${post.code}）"
         }
@@ -258,7 +272,14 @@ class PortalClient(private val ctx: Context) {
     ): Resp? {
         var conn: HttpURLConnection? = null
         return try {
-            conn = (URL(url).openConnection() as HttpURLConnection)
+            val urlObj = URL(url)
+            conn = (urlObj.openConnection() as HttpURLConnection)
+            // 企业/酒店路由器门户常用自签名 HTTPS 证书（如华为 /simple/view/login.html）
+            // 仅对局域网私有地址放行，公网仍校验证书
+            if (conn is HttpsURLConnection && hostIsPrivate(urlObj.host)) {
+                conn.sslSocketFactory = trustAllFactory
+                conn.hostnameVerifier = HostnameVerifier { _, _ -> true }
+            }
             conn.requestMethod = method
             conn.instanceFollowRedirects = follow
             conn.connectTimeout = timeoutMs
@@ -294,6 +315,7 @@ class PortalClient(private val ctx: Context) {
     // ---------------- 解析与工具 ----------------
 
     private fun parseForm(html: String): FormInfo? {
+        parseHuaweiForm(html)?.let { return it }
         val formRegex = Regex("<form[^>]*>", RegexOption.IGNORE_CASE)
         val formTag = formRegex.findAll(html).firstOrNull { tag ->
             val block = html.substring(tag.range.last, minOf(html.length, tag.range.last + 4000))
@@ -331,6 +353,24 @@ class PortalClient(private val ctx: Context) {
         return FormInfo(action, fields, userField, pwdField)
     }
 
+    /**
+     * 华为/华三 交换机型门户（HTTPS 自签 /simple/view/login.html）适配：
+     * 页面没有 <form>，输入框只有 id=username/password（没有 name 属性），
+     * 点登录由 JS 向 /login.cgi? POST `UserName=&Password=&Edition=0`；
+     * 成功返回 `sid=...&location=...`，失败返回 `ErrorMsg=xxxx`。
+     */
+    private fun parseHuaweiForm(html: String): FormInfo? {
+        val low = html.lowercase()
+        if (!low.contains("loginweb") && !low.contains("login.cgi")) return null
+        if (!Regex("id\\s*=\\s*[\"']username[\"']", RegexOption.IGNORE_CASE).containsMatchIn(html)) return null
+        if (!Regex("id\\s*=\\s*[\"']password[\"']", RegexOption.IGNORE_CASE).containsMatchIn(html)) return null
+        val fields = LinkedHashMap<String, String>()
+        fields["UserName"] = ""
+        fields["Password"] = ""
+        fields["Edition"] = "0"
+        return FormInfo("/login.cgi?_=1", fields, "UserName", "Password")
+    }
+
     private fun attr(tag: String, name: String): String? =
         Regex("$name\\s*=\\s*[\"']([^\"']*)[\"']", RegexOption.IGNORE_CASE)
             .find(tag)?.groupValues?.get(1)
@@ -339,7 +379,8 @@ class PortalClient(private val ctx: Context) {
         if (body.isBlank()) return false
         val b = body.lowercase()
         return b.contains("txtlogin") || b.contains("please login") ||
-            b.contains("user-authen") || (b.contains("<form") && b.contains("password"))
+            b.contains("user-authen") || (b.contains("<form") && b.contains("password")) ||
+            (b.contains("loginweb") && b.contains("type=\"password\""))
     }
 
     private fun isOnlinePage(body: String): Boolean {
@@ -394,6 +435,29 @@ class PortalClient(private val ctx: Context) {
         private val PWD_KEYS = setOf(
             "txtpasswd", "password", "passwd", "pwd", "pass", "userpwd"
         )
+    }
+
+    private fun hostIsPrivate(host: String): Boolean {
+        val h = host.lowercase().trim('[', ']')
+        if (h == "localhost" || h == "::1") return true
+        val p = h.split(".")
+        if (p.size == 4) {
+            val a = p[0].toIntOrNull() ?: return false
+            val b = p[1].toIntOrNull() ?: return false
+            return a == 10 || a == 127 || (a == 172 && b in 16..31) ||
+                (a == 192 && b == 168) || (a == 169 && b == 254)
+        }
+        return h.contains(":")
+    }
+
+    private val trustAllFactory: SSLSocketFactory by lazy {
+        val ctx = SSLContext.getInstance("TLS")
+        ctx.init(null, arrayOf(object : X509TrustManager {
+            override fun checkClientTrusted(chain: Array<X509Certificate>?, authType: String?) {}
+            override fun checkServerTrusted(chain: Array<X509Certificate>?, authType: String?) {}
+            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+        }), SecureRandom())
+        ctx.socketFactory
     }
 
     private fun hostOf(url: String): String =

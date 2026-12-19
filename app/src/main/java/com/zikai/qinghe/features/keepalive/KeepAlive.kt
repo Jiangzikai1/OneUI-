@@ -30,7 +30,6 @@ import java.io.File
  */
 object KeepAlive {
 
-    const val FEATURE_ID = "auto_keepalive"
     const val TICK_ACTION = "com.zikai.qinghe.action.KEEPALIVE_TICK"
     private const val TAG = "keep"
     private const val JOB_ID = 0x5148
@@ -41,12 +40,18 @@ object KeepAlive {
     @Volatile
     private var lastAmnestyAt = 0L
 
-    fun isEnabled(ctx: Context): Boolean =
-        FeatureManager.byId(FEATURE_ID)?.let { FeatureManager.isEnabled(it) } ?: false
+    @Volatile
+    private var watchdogRunning = false
 
-    /** Application.onCreate 时调用：只要保活开关开着就确保守护与调度存在（无论进程被谁拉起） */
+    /** 设置页展示的只读值守状态 */
+    fun statusText(ctx: Context): String = when {
+        !KeepAliveService.running -> "启动中"
+        watchdogRunning -> "值守中 · 60秒自检 · root看门狗在线"
+        else -> "值守中 · 60秒自检"
+    }
+
+    /** 默认常驻、不可关闭：每次进程启动都确保守护与调度存在（无论被谁拉起） */
     fun onAppCreate(ctx: Context) {
-        if (!isEnabled(ctx)) return
         Thread {
             runCatching { ensureAll(ctx) }.onFailure { Logs.w(TAG, "进程启动保活失败: ${it.message}") }
         }.start()
@@ -66,26 +71,20 @@ object KeepAlive {
         Thread { runCatching { removeRootWatchdog(app) } }.start()
     }
 
-    /** 开机 / 更新 / 解锁广播统一入口 */
+    /** 开机 / 更新 / 解锁广播统一入口：守护本身始终启动，再恢复已开启功能 */
     fun onBoot(ctx: Context, action: String, onlyMissing: Boolean) {
         val app = ctx.applicationContext
-        if (!FeatureManager.anyEnabled()) {
-            Logs.i(TAG, "收到 $action，但没有开启任何功能，跳过启动")
-            return
+        Logs.i(TAG, "收到 $action，启动无人值守守护")
+        if (FeatureManager.anyEnabled()) {
+            runCatching { FeatureManager.startEnabledFeatures(onlyMissing = onlyMissing) }
+                .onFailure { Logs.e(TAG, "恢复功能失败: ${it.message}") }
         }
-        Logs.i(TAG, "收到 $action，恢复已启用功能")
-        runCatching { FeatureManager.startEnabledFeatures(onlyMissing = onlyMissing) }
-            .onFailure { Logs.e(TAG, "恢复功能失败: ${it.message}") }
-        if (isEnabled(app)) start(app)
+        start(app)
     }
 
     /** 自检：拉起守护服务 + 只补拉没在跑的功能服务 + 调度下一次自检 */
     fun ensureAll(ctx: Context) {
         val app = ctx.applicationContext
-        if (!isEnabled(app)) {
-            cancelSchedules(app)
-            return
-        }
         ensureSchedules(app)
         startService(app)
         runCatching { FeatureManager.startEnabledFeatures(onlyMissing = true) }
@@ -162,7 +161,6 @@ object KeepAlive {
      * 60 秒节流，避免每次自检都起 root。
      */
     private fun applyRootAmnesty(ctx: Context) {
-        if (!isEnabled(ctx)) return
         val now = SystemClock.elapsedRealtime()
         if (now - lastAmnestyAt < 60_000L) return
         if (!RootShell.isAvailable()) return
@@ -180,17 +178,14 @@ object KeepAlive {
 
     private fun scriptText(): String = """
 #!/system/bin/sh
-# OneUI 轻盒 无人值守看门狗（由 App 自动生成/维护，关闭保活开关时会自动删除）
+# OneUI 轻盒 无人值守看门狗（默认常驻、不可关闭；App 卸载后自动退出）
 PKG=com.zikai.qinghe
-PREF=/data/data/${'$'}PKG/shared_prefs/qinghe.xml
 while [ "${'$'}(getprop sys.boot_completed)" != "1" ]; do sleep 5; done
-sleep 15
+sleep 8
 CNT=${'$'}(ps -A -o ARGS 2>/dev/null | grep -cE '^sh /data/adb/service.d/qinghe_keepalive\.sh${'$'}')
 if [ "${'$'}CNT" -gt 1 ]; then exit 0; fi
 while true; do
   if ! pm path ${'$'}PKG >/dev/null 2>&1; then exit 0; fi
-  if [ ! -f "${'$'}PREF" ]; then sleep 10; continue; fi
-  if ! grep -q 'feature_enabled_auto_keepalive" value="true"' "${'$'}PREF" 2>/dev/null; then exit 0; fi
   if [ -z "${'$'}(pidof ${'$'}PKG)" ]; then
     am start-foreground-service -n ${'$'}PKG/.features.keepalive.KeepAliveService >/dev/null 2>&1
     if [ -z "${'$'}(pidof ${'$'}PKG)" ]; then
@@ -199,11 +194,6 @@ while true; do
   else
     if ! dumpsys activity services ${'$'}PKG 2>/dev/null | grep -q KeepAliveService; then
       am start-foreground-service -n ${'$'}PKG/.features.keepalive.KeepAliveService >/dev/null 2>&1
-    fi
-    if ! dumpsys activity services ${'$'}PKG 2>/dev/null | grep -q WifiAutoLoginService; then
-      if grep -q 'feature_enabled_wifi_autologin" value="true"' "${'$'}PREF" 2>/dev/null; then
-        am start-foreground-service -n ${'$'}PKG/.features.wifi.WifiAutoLoginService >/dev/null 2>&1
-      fi
     fi
   fi
   sleep 20
@@ -220,12 +210,14 @@ done &
                 "(setsid $WATCHDOG_PATH >/dev/null 2>&1 < /dev/null &); fi; " +
                 "echo watchdog-ok"
         )
+        watchdogRunning = true
         Logs.i(TAG, "root 看门狗: ${out.trim().take(60)}")
     }
 
     private fun removeRootWatchdog(ctx: Context) {
         if (!RootShell.isAvailable()) return
         RootShell.exec("pkill -f qinghe_keepalive.sh; rm -f $WATCHDOG_PATH; echo watchdog-removed")
+        watchdogRunning = false
         Logs.i(TAG, "已移除 root 看门狗")
     }
 }

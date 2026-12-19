@@ -14,10 +14,6 @@ class KeepAliveReceiver : BroadcastReceiver() {
         val pending = goAsync()
         Thread {
             try {
-                if (!KeepAlive.isEnabled(app)) {
-                    KeepAlive.cancelSchedules(app)
-                    return@Thread
-                }
                 Logs.i("keep", "定时自检")
                 KeepAlive.ensureAll(app)
             } catch (e: Exception) {

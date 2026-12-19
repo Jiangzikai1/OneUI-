@@ -3,7 +3,6 @@ package com.zikai.qinghe.core
 import android.content.Context
 import com.zikai.qinghe.features.bypass.BypassChargeFeature
 import com.zikai.qinghe.features.eq.SpeakerEqFeature
-import com.zikai.qinghe.features.keepalive.KeepAliveFeature
 import com.zikai.qinghe.features.cmc.CmcRouteFeature
 import com.zikai.qinghe.features.hotword.HotwordFeature
 import com.zikai.qinghe.features.wifi.WifiAutoLoginFeature
@@ -32,7 +31,6 @@ object FeatureManager {
         // 不再需要外部进程配合；相关代码留在 features/btlink 下未注册，随时可恢复。
         register(SpeakerEqFeature())
         register(HotwordFeature())
-        register(KeepAliveFeature())
     }
 
     private fun register(f: Feature) {
