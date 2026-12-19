@@ -141,6 +141,17 @@ object BypassCharge {
         return ok
     }
 
+    /**
+     * 硬件旁路是否真的在供电：读电池电流 current_now（mA）。
+     * 三星固件即使写了 pass_through=1，也只有接 PD/PPS（25W+）充电器时才会真正把电池移出回路；
+     * 普通 USB / 电脑口时电流仍有几百 mA（仍在充电/涓流）。
+     */
+    fun isEffectivelyBypassing(): Boolean {
+        val out = root("cat /sys/class/power_supply/battery/current_now 2>/dev/null")
+        val cur = out.trim().lineSequence().firstOrNull()?.trim()?.toLongOrNull() ?: return false
+        return kotlin.math.abs(cur) <= 80L
+    }
+
     /** 硬件路径的周期自愈：被系统重置或游戏助推器覆盖后补回 1；已为 1 时不起 root。 */
     fun enforceHardware(ctx: Context): Boolean {
         if (readSetting(ctx) == 1) return true

@@ -68,6 +68,7 @@ git tag v0.4.3 && git push origin v0.4.3
 
 | 版本 | 变更 |
 |---|---|
+| 0.8.4 | 修复重启后 root 已授权但显示未激活（RootShell 失败缓存仅 2 秒自动重探、固定使用探测到的 su 路径、探测先 waitFor 不再卡死）；旁路充电按实时电池电流判断是否真在旁路，未接 PD/PPS 快充时卡片如实显示「已开启 · 需PD/PPS快充」 |
 | 0.8.3 | 无人值守保活改为默认常驻、无法关闭，主界面移除开关，值守状态收进「设置」只读展示；门户登录支持华为/华三 HTTPS 自签交换机门户（/simple/view/login.html、POST /login.cgi 的 UserName/Password/Edition=0），并记录响应 ErrorMsg/body 方便排查「没找到登录表」 |
 | 0.8.2 | 新增「无人值守保活」：开机/更新/解锁自启全部功能，进程或服务被杀自动补拉；WiFi 自动连接修复：系统保存但被禁用的开放热点（如 APEX_BUILDING_B）自动用 connect-network 拉起、通配门户账号记住上次门户 SSID，WiFi 被关 3 秒内强制打开并立即尝试连接 |
 | 0.8.1 | WiFi 自动登录改为无人值守：总开关打开即强制开启 WiFi（被手动关闭 3 秒内自动重开）、自动连接所有已保存的 WiFi（含只需 WiFi 密码的家庭网络，用系统 WifiNetworkSuggestion + root 自动批准）；门户登录后若系统仍卡在「登录到 WLAN 网络」/感叹号，自动重建一次 WiFi 让系统重新验证并清掉通知 |

@@ -106,6 +106,8 @@ class BypassChargeService : Service() {
         var lastPlug = !plugged
         var lastLevel = -1
         var lastSyncAt = 0L
+        var lastEffectiveAt = 0L
+        var effective = false
         var first = true
 
         while (scope.isActive) {
@@ -121,6 +123,10 @@ class BypassChargeService : Service() {
             val needSync = first || plugged != lastPlug || nowLevel != lastLevel ||
                 now - lastSyncAt >= 15_000
 
+            if (mode == BypassCharge.Mode.HARDWARE && plugged && now - lastEffectiveAt >= 5_000L) {
+                lastEffectiveAt = now
+                effective = BypassCharge.isEffectivelyBypassing()
+            }
             if (needSync) {
                 when (mode) {
                     BypassCharge.Mode.HARDWARE -> BypassCharge.enforceHardware(this@BypassChargeService)
@@ -133,7 +139,7 @@ class BypassChargeService : Service() {
                 first = false
             }
 
-            val s = buildState(mode, nowLevel)
+            val s = buildState(mode, nowLevel, effective)
             if (s != state) {
                 state = s
                 Logs.i(TAG, "状态: $s")
@@ -142,11 +148,12 @@ class BypassChargeService : Service() {
         }
     }
 
-    private fun buildState(mode: BypassCharge.Mode, lv: Int): String {
+    private fun buildState(mode: BypassCharge.Mode, lv: Int, effective: Boolean): String {
         val t = if (tempC > 0f) String.format(Locale.US, "%.1f℃", tempC) else ""
         return when {
             mode == BypassCharge.Mode.NONE -> "当前机型不支持"
             !plugged -> "已开启 · 等待插电"
+            mode == BypassCharge.Mode.HARDWARE && !effective -> "已开启 · 需PD/PPS快充"
             lv <= 20 -> "电量低 · 恢复充电"
             mode == BypassCharge.Mode.HARDWARE -> "旁路中 $lv% $t".trim()
             else -> "直供中 $lv% $t".trim()
