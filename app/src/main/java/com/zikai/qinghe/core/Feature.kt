@@ -53,6 +53,12 @@ interface Feature {
 
     /** 卡片上的实时状态文字，默认空 */
     fun liveStatus(ctx: FeatureContext): String = ""
+
+    /**
+     * 后台服务是否在跑（供保活自检只补拉掉线的服务，避免每分钟重复执行有副作用的 onEnable）。
+     * 无服务的纯配置类功能默认视为"无需拉起"。
+     */
+    val isRunning: Boolean get() = true
 }
 
 /** 功能运行期上下文，避免每个功能各自去拿系统服务。 */

@@ -322,6 +322,12 @@ class WifiAutoLoginService : Service() {
                 Logs.i("wifi", result.message)
                 if (!result.detail.isBlank()) Logs.i("wifi", result.detail.replace("\n", " | "))
                 setEvent("已登录 ${ssid ?: ""}".trim(), notify = true)
+                if (!ssid.isNullOrBlank()) {
+                    Prefs.of(this@WifiAutoLoginService).edit()
+                        .putString(KEY_LAST_PORTAL_SSID, ssid).apply()
+                }
+                // 门户登录成功后也把系统建议网络同步一次（新账号/改密码后立即生效）
+                scope.launch { runCatching { WifiSuggester.sync(this@WifiAutoLoginService) } }
                 scheduleRevalidate(net)
             } else {
                 attempts++
@@ -339,45 +345,88 @@ class WifiAutoLoginService : Service() {
     }
 
     /**
-     * 自动连接已保存密码的 WiFi（包括不需要门户、只需 WiFi 密码的家庭网络）。
-     * 总开关打开期间：WiFi 必须开着；只要当前不在目标网络（或当前网络没网）就尝试连上目标。
+     * 自动连接：显式保存的账号（家庭 WiFi 密码/门户）优先；
+     * 只有通配门户账号时，优先连接「上次成功登录过的门户 SSID」，
+     * 再兜底连接「系统已保存、当前可见且信号最强的开放热点」（例如被系统禁用的 APEX_BUILDING_B）。
      */
     private fun tryAutoConnect(currentSsid: String?, reason: String) {
-        val targets = WifiAccounts.autoConnectTargets(this)
-        // 没开 WiFi 也要先把 WiFi 打开：系统会自己连它保存过的网络，建议网络由系统自动加入
         if (!WifiConnector.isWifiEnabled(this)) {
-            WifiConnector.ensureWifiOn(this)
+            if (!WifiConnector.ensureWifiOn(this)) return
         }
         val now = SystemClock.elapsedRealtime()
         if (now - lastConnectTryAt < CONNECT_INTERVAL_MS) return
         lastConnectTryAt = now
 
+        val targets = WifiAccounts.autoConnectTargets(this)
+        val wildcard = WifiAccounts.loadAll(this).firstOrNull { it.ssid.isBlank() && it.ready }
+        val lastPortal = Prefs.of(this).getString(KEY_LAST_PORTAL_SSID, null)?.takeIf { it.isNotBlank() }
+        val savedOpen = if (wildcard != null) WifiConnector.savedOpenSsids(this).toSet() else emptySet()
+
         val connectedNet = NetUtil.wifiNetwork(cm)
-        val connected = connectedNet != null
         val ssidNow = currentSsid ?: NetUtil.ssid(this)
-        val onTarget = !ssidNow.isNullOrBlank() &&
-            targets.any { it.ssid.trim().equals(ssidNow.trim(), ignoreCase = true) }
+        val onTarget = !ssidNow.isNullOrBlank() && (
+            targets.any { it.ssid.trim().equals(ssidNow.trim(), ignoreCase = true) } ||
+                (wildcard != null && (lastPortal == ssidNow || ssidNow in savedOpen))
+            )
         val hasInternet = connectedNet?.let { NetUtil.validated(cm, it) } == true
-        // 已经连在目标网络上，或连着一个能正常上网的网络：不打断用户
-        if (connected && (onTarget || hasInternet)) return
+        // 已经连在目标网络上（等门户登录），或连着一个能正常上网的网：不打断
+        if (connectedNet != null && (onTarget || hasInternet)) return
 
-        // 没 root 时只能靠系统：建议网络 + 扫描；有 root 再叠加 connect-network（若机型支持）
-        WifiSuggester.sync(this)
-        WifiConnector.startScan(this)
+        runCatching { WifiSuggester.sync(this) }
 
-        if (RootShell.isAvailable() && WifiConnector.supportsConnectCommand()) {
-            targets.forEach { target ->
-                if (!WifiConnector.visible(this, target.ssid)) return@forEach
-                Logs.i("wifi", "自动连接触发（$reason）：${target.ssid}")
+        if (!(RootShell.isAvailable() && WifiConnector.supportsConnectCommand())) {
+            WifiConnector.startScan(this)
+            if (targets.isNotEmpty()) {
+                Logs.i("wifi", "自动连接（$reason）：建议网络自动加入 ${targets.joinToString { it.ssid }}")
+                setEvent("正在自动连接已保存的 WiFi")
+            }
+            return
+        }
+
+        val visible = WifiConnector.scanVisible(this)
+        if (visible.isEmpty()) {
+            WifiConnector.startScan(this)
+        }
+        val rssiOf = visible.associate { it.ssid to it.rssi }
+
+        // 1) 显式保存的账号：信号由强到弱，逐个命令连接
+        targets.filter { rssiOf.containsKey(it.ssid) }
+            .sortedByDescending { rssiOf[it.ssid] ?: Int.MIN_VALUE }
+            .forEach { target ->
+                Logs.i("wifi", "自动连接（$reason）：${target.ssid} rssi=${rssiOf[target.ssid]}")
                 if (WifiConnector.connect(this, target)) {
                     setEvent("正在连接 ${target.ssid}")
                     return
                 }
             }
-        } else if (targets.isNotEmpty()) {
-            Logs.i("wifi", "自动连接触发（$reason）：系统建议网络自动加入（${targets.joinToString { it.ssid }}）")
-            setEvent("正在自动连接已保存的 WiFi")
+
+        // 2) 通配门户账号：上次登录成功的门户 SSID
+        if (wildcard != null && !lastPortal.isNullOrBlank() && rssiOf.containsKey(lastPortal)) {
+            Logs.i("wifi", "自动连接（$reason）：上次门户 $lastPortal rssi=${rssiOf[lastPortal]}")
+            if (WifiConnector.connectOpen(this, lastPortal)) {
+                setEvent("正在连接 $lastPortal")
+                return
+            }
         }
+
+        // 3) 通配门户账号兜底：系统保存过、当前可见的开放网络里信号最强的一个
+        if (wildcard != null) {
+            val bestOpen = visible.firstOrNull { it.ssid in savedOpen }
+            if (bestOpen != null) {
+                Logs.i("wifi", "自动连接（$reason）：系统保存的开放热点 ${bestOpen.ssid} rssi=${bestOpen.rssi}")
+                if (WifiConnector.connectOpen(this, bestOpen.ssid)) {
+                    setEvent("正在连接 ${bestOpen.ssid}")
+                    return
+                }
+            }
+            if (!ssidNow.isNullOrBlank()) {
+                // 对方已在目标网络但还没验证：交给门户探测流程
+                return
+            }
+        }
+
+        // 4) 没有可用目标时也扫一下，等下一次巡检
+        WifiConnector.startScan(this)
     }
 
     /**
@@ -398,6 +447,11 @@ class WifiAutoLoginService : Service() {
                         Logs.i("wifi", "巡检：WiFi 被关闭，强制打开=$ok")
                         setEvent("已自动重新打开 WiFi")
                         lastNudgeAt = 0L
+                        if (ok) {
+                            // 刚打开就立刻尝试连接已保存的 APEX/家庭网络
+                            lastConnectTryAt = 0L
+                            tryAutoConnect(null, "WiFi 自动重新打开")
+                        }
                     } else if (NetUtil.wifiNetwork(cm) == null) {
                         val now = SystemClock.elapsedRealtime()
                         if (now - lastNudgeAt >= NUDGE_INTERVAL_MS) {
@@ -406,15 +460,7 @@ class WifiAutoLoginService : Service() {
                                 WifiSuggester.sync(this@WifiAutoLoginService)
                                 WifiConnector.startScan(this@WifiAutoLoginService)
                             }
-                            val targets = WifiAccounts.autoConnectTargets(this@WifiAutoLoginService)
-                            if (WifiConnector.supportsConnectCommand() && RootShell.isAvailable()) {
-                                targets.forEach { t ->
-                                    if (WifiConnector.visible(this@WifiAutoLoginService, t.ssid)) {
-                                        WifiConnector.connect(this@WifiAutoLoginService, t)
-                                    }
-                                }
-                            }
-                            if (targets.isNotEmpty()) setEvent("正在自动连接已保存的 WiFi")
+                            tryAutoConnect(null, "巡检发现未连接")
                         }
                     } else {
                         lastNudgeAt = 0L
@@ -485,8 +531,11 @@ class WifiAutoLoginService : Service() {
          */
         private const val HEARTBEAT_MS = 120_000L
 
-        /** 主动连网的最小间隔 */
-        private const val CONNECT_INTERVAL_MS = 60_000L
+        /** 主动连网的最小间隔（调短，WiFi 刚开/断网后尽快连上） */
+        private const val CONNECT_INTERVAL_MS = 15_000L
+
+        /** 上次成功登录过的门户 SSID，供通配账号下次直接定位 */
+        private const val KEY_LAST_PORTAL_SSID = "last_portal_ssid"
 
         /**
          * 系统一直说"已验证"时，每隔多少次心跳做一次完整兜底探测。

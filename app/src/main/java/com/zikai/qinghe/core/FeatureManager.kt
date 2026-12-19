@@ -3,6 +3,7 @@ package com.zikai.qinghe.core
 import android.content.Context
 import com.zikai.qinghe.features.bypass.BypassChargeFeature
 import com.zikai.qinghe.features.eq.SpeakerEqFeature
+import com.zikai.qinghe.features.keepalive.KeepAliveFeature
 import com.zikai.qinghe.features.cmc.CmcRouteFeature
 import com.zikai.qinghe.features.hotword.HotwordFeature
 import com.zikai.qinghe.features.wifi.WifiAutoLoginFeature
@@ -31,6 +32,7 @@ object FeatureManager {
         // 不再需要外部进程配合；相关代码留在 features/btlink 下未注册，随时可恢复。
         register(SpeakerEqFeature())
         register(HotwordFeature())
+        register(KeepAliveFeature())
     }
 
     private fun register(f: Feature) {
@@ -65,15 +67,20 @@ object FeatureManager {
         Logs.i("feature", "${f.id} -> ${if (enabled) "ON" else "OFF"}")
     }
 
-    /** 进程/开机启动时，把已开启的功能重新拉起；全关时什么也不做。 */
-    fun startEnabledFeatures() {
+    /**
+     * 进程/开机启动时，把已开启的功能重新拉起；全关时什么也不做。
+     * @param onlyMissing 保活自检用：只拉起 isRunning=false 的服务型功能，避免重复执行副作用
+     */
+    fun startEnabledFeatures(onlyMissing: Boolean = false) {
         if (!anyEnabled()) {
             Logs.i("feature", "没有开启的功能，不启动任何后台组件")
             return
         }
-        features.values.filter { isEnabled(it) }.forEach {
-            runCatching { it.onEnable(ctx) }.onFailure { e ->
-                Logs.w("feature", "${it.id} 启动失败: ${e.message}")
+        features.values.filter { isEnabled(it) }.forEach { f ->
+            if (onlyMissing && f.isRunning) return@forEach
+            if (onlyMissing) Logs.i("feature", "保活补拉 ${f.id}")
+            runCatching { f.onEnable(ctx) }.onFailure { e ->
+                Logs.w("feature", "${f.id} 启动失败: ${e.message}")
             }
         }
     }

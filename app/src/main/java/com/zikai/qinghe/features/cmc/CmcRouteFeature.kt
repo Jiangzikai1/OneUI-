@@ -20,6 +20,8 @@ class CmcRouteFeature : Feature {
     /** relay 必须常驻才能持续转发 Push 连接 */
     override val needsBackground: Boolean = true
 
+    override val isRunning: Boolean get() = CmcRelayService.running
+
     override fun onEnable(ctx: FeatureContext) {
         CmcRelayService.start(ctx.app)
     }

@@ -23,6 +23,8 @@ class BypassChargeFeature : Feature {
     /** 需要常驻盯住 pass_through（重启/退回游戏都会被系统或游戏助推器改回 0） */
     override val needsBackground: Boolean = true
 
+    override val isRunning: Boolean get() = BypassChargeService.running
+
     override fun onEnable(ctx: FeatureContext) {
         BypassChargeService.start(ctx.app)
     }

@@ -4,6 +4,7 @@ import android.app.Application
 import com.zikai.qinghe.core.AppTheme
 import com.zikai.qinghe.core.FeatureManager
 import com.zikai.qinghe.core.Logs
+import com.zikai.qinghe.features.keepalive.KeepAlive
 
 class App : Application() {
 
@@ -13,6 +14,8 @@ class App : Application() {
         AppTheme.apply(this)
         FeatureManager.init(this)
         Logs.i("app", "轻盒启动，已注册 ${FeatureManager.all().size} 个功能")
+        // 只要保活开关开着，进程一起来（开机/闹钟/看门狗拉起/用户打开）就补全守护与所有已开启服务
+        runCatching { KeepAlive.onAppCreate(this) }
     }
 
     companion object {

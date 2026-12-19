@@ -22,6 +22,8 @@ class SpeakerEqFeature : Feature {
     override val iconRes: Int = R.drawable.ic_f_eq
     override val needsBackground: Boolean = true
 
+    override val isRunning: Boolean get() = SpeakerEqService.running
+
     override fun onEnable(ctx: FeatureContext) {
         SpeakerEqService.start(ctx.app)
     }

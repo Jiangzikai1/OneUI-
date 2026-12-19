@@ -24,6 +24,8 @@ class WifiAutoLoginFeature : Feature {
     /** 只有这个功能真的需要常驻（监听网络变化 + 心跳） */
     override val needsBackground: Boolean = true
 
+    override val isRunning: Boolean get() = WifiAutoLoginService.running
+
     override fun onEnable(ctx: FeatureContext) {
         // 白名单统一由 FeatureManager.syncBackgroundPolicy() 按开关状态加/撤，这里不重复申请
         WifiAutoLoginService.start(ctx.app)

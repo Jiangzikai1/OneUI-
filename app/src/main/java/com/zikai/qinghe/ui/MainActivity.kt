@@ -64,7 +64,7 @@ class MainActivity : BaseActivity() {
 
         requestNeededPermissions()
         renderFeatures()
-        runCatching { FeatureManager.startEnabledFeatures() }
+        runCatching { FeatureManager.startEnabledFeatures(onlyMissing = true) }
         runCatching { FeatureManager.syncBackgroundPolicy() }
     }
 
