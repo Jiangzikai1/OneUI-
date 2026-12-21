@@ -23,15 +23,17 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 
 /**
- * 全局旁路充电的常驻守护（只在功能开关打开时存在）。
+ * 全局旁路充电守护（只在功能开关打开时存在）。
  *
- * 为什么需要它：
- *  - 重启后 pass_through 会被系统重置为 0；
- *  - 游戏助推器只在自己的游戏前后台切换时写 pass_through（进游戏写 1、退游戏写 0），
- *    退出游戏会把全局值覆盖成 0；
- *  - 模拟路径（S21 等无硬件旁路节点）需要随电量/插拔动态调整充电截止上限。
- *
- * 不破坏省电原则：开关关闭 → 服务立即停，并把系统设置/充电上限还原。
+ * 阈值状态机（带迟滞，避免反复横跳）：
+ *  - 插电且电量 >= 上限 → 进入旁路：
+ *       HARDWARE（S22+）写 pass_through=1 真硬件旁路；
+ *       若 6 秒后电流仍 >80mA（普通/低压充电器不支持 PD/PPS），自动回退到
+ *       batt_full_capacity 兼容直供保持（充电器供系统、电池电流≈0、不会放电）。
+ *       EMULATED（S21 等）直接走兼容直供保持。
+ *  - 插电且电量 <= 下限 → 退出旁路，恢复正常充电（充到上限再切回旁路）
+ *  - 拔电 → 退出旁路状态，恢复原始充电上限；下次插电按当前电量重新判断
+ *    （停电/耗电后低于上限会先补电，高于上限立即旁路）
  */
 class BypassChargeService : Service() {
 
@@ -52,7 +54,7 @@ class BypassChargeService : Service() {
         NotificationHelper.ensureChannel(this)
         startForeground(
             NotificationHelper.NOTIFICATION_ID + 2,
-            NotificationHelper.build(this, "全局旁路充电", "已开启 · 插电时电池不过流")
+            NotificationHelper.build(this, "全局旁路充电", "按电量阈值自动切换充电 / 旁路供电")
         )
         running = true
         registerBatteryReceiver()
@@ -105,10 +107,15 @@ class BypassChargeService : Service() {
         var mode: BypassCharge.Mode? = null
         var lastPlug = !plugged
         var lastLevel = -1
+        var lastBand = false
         var lastSyncAt = 0L
-        var lastEffectiveAt = 0L
-        var effective = false
         var first = true
+        var effective = false
+        var lastEffectiveAt = 0L
+        var hwProbeAt = 0L
+        var compat = false
+        var compatLevel = -1
+        var compatAt = 0L
 
         while (scope.isActive) {
             if (!RootShell.isAvailable()) {
@@ -117,29 +124,106 @@ class BypassChargeService : Service() {
                 delay(10_000)
                 continue
             }
-            if (mode == null) mode = BypassCharge.detectMode()
-            val nowLevel = capacity()
-            val now = SystemClock.elapsedRealtime()
-            val needSync = first || plugged != lastPlug || nowLevel != lastLevel ||
-                now - lastSyncAt >= 15_000
-
-            if (mode == BypassCharge.Mode.HARDWARE && plugged && now - lastEffectiveAt >= 5_000L) {
-                lastEffectiveAt = now
-                effective = BypassCharge.isEffectivelyBypassing()
+            if (mode == null) {
+                mode = BypassCharge.detectMode()
+                currentMode = mode
             }
-            if (needSync) {
+            val lv = capacity()
+            val now = SystemClock.elapsedRealtime()
+            val low = BypassCharge.low(this)
+            val high = BypassCharge.high(this)
+
+            var band = BypassCharge.bandActive(this)
+            if (!plugged) {
+                if (band) {
+                    band = false
+                    BypassCharge.setBandActive(this, false)
+                    Logs.i(TAG, "拔电：退出旁路状态，下次插电按当前电量重新判断")
+                }
+            } else {
+                val nb = when {
+                    !band && lv >= high -> true
+                    band && lv <= low -> false
+                    else -> band
+                }
+                if (nb != band) {
+                    band = nb
+                    BypassCharge.setBandActive(this, band)
+                    Logs.i(TAG, "阈值切换：电量 $lv%（下限 $low% / 上限 $high%）→ ${if (band) "旁路/直供" else "恢复充电"}")
+                }
+            }
+
+            val plugChanged = plugged != lastPlug
+            if (plugChanged) {
+                effective = false
+                hwProbeAt = 0L
+                compat = false
+                compatLevel = -1
+            }
+
+            val transition = first || plugChanged || band != lastBand
+            val periodic = now - lastSyncAt >= 15_000L
+            val emuLevelChanged = mode == BypassCharge.Mode.EMULATED && band && lv != lastLevel
+            val compatLevelChanged = mode == BypassCharge.Mode.HARDWARE && compat && band && lv != compatLevel
+
+            if (transition || periodic || emuLevelChanged || compatLevelChanged) {
                 when (mode) {
-                    BypassCharge.Mode.HARDWARE -> BypassCharge.enforceHardware(this@BypassChargeService)
-                    BypassCharge.Mode.EMULATED -> BypassCharge.syncEmulated(this, plugged, nowLevel)
+                    BypassCharge.Mode.HARDWARE -> {
+                        if (plugged && band) {
+                            if (compat) {
+                                BypassCharge.applyEmulated(this, true, lv, true)
+                                compatLevel = lv
+                                compatAt = now
+                            } else {
+                                BypassCharge.applyHardware(true)
+                                if (hwProbeAt == 0L) hwProbeAt = now
+                            }
+                        } else {
+                            BypassCharge.applyHardware(false)
+                            BypassCharge.restoreEmulated(this)
+                        }
+                    }
+                    BypassCharge.Mode.EMULATED -> BypassCharge.applyEmulated(this, plugged, lv, band)
                     BypassCharge.Mode.NONE -> {}
                 }
                 lastPlug = plugged
-                lastLevel = nowLevel
+                lastBand = band
+                lastLevel = lv
                 lastSyncAt = now
                 first = false
             }
 
-            val s = buildState(mode, nowLevel, effective)
+            // 硬件机型：给 6 秒确认 pass_through 是否真生效；非 PD/PPS 充电器自动回退兼容直供
+            if (mode == BypassCharge.Mode.HARDWARE) {
+                if (plugged && band) {
+                    if (!compat && hwProbeAt > 0L && now - hwProbeAt >= 6_000L) {
+                        if (now - lastEffectiveAt >= 3_000L) {
+                            lastEffectiveAt = now
+                            effective = BypassCharge.isEffectivelyBypassing()
+                            if (!effective && BypassCharge.hasCapNode()) {
+                                compat = true
+                                Logs.i(TAG, "硬件旁路未生效（非 PD/PPS 充电器），改用兼容直供保持")
+                                BypassCharge.applyEmulated(this, true, lv, true)
+                                compatLevel = lv
+                                compatAt = now
+                            }
+                        }
+                    } else if (!compat && effective && now - lastEffectiveAt >= 10_000L) {
+                        lastEffectiveAt = now
+                        effective = BypassCharge.isEffectivelyBypassing()
+                    } else if (compat && now - compatAt >= 15_000L) {
+                        BypassCharge.applyEmulated(this, true, lv, true)
+                        compatLevel = lv
+                        compatAt = now
+                    }
+                } else {
+                    effective = false
+                    compat = false
+                    hwProbeAt = 0L
+                }
+            }
+
+            val s = buildState(mode, lv, effective, band, compat, low, high)
             if (s != state) {
                 state = s
                 Logs.i(TAG, "状态: $s")
@@ -148,15 +232,24 @@ class BypassChargeService : Service() {
         }
     }
 
-    private fun buildState(mode: BypassCharge.Mode, lv: Int, effective: Boolean): String {
+    private fun buildState(
+        mode: BypassCharge.Mode,
+        lv: Int,
+        effective: Boolean,
+        band: Boolean,
+        compat: Boolean,
+        low: Int,
+        high: Int
+    ): String {
         val t = if (tempC > 0f) String.format(Locale.US, "%.1f℃", tempC) else ""
         return when {
             mode == BypassCharge.Mode.NONE -> "当前机型不支持"
             !plugged -> "已开启 · 等待插电"
-            mode == BypassCharge.Mode.HARDWARE && !effective -> "已开启 · 需PD/PPS快充"
-            lv <= 20 -> "电量低 · 恢复充电"
-            mode == BypassCharge.Mode.HARDWARE -> "旁路中 $lv% $t".trim()
-            else -> "直供中 $lv% $t".trim()
+            !band -> "充电中 $lv% → $high%"
+            mode == BypassCharge.Mode.EMULATED -> "直供中 $lv% $t".trim()
+            compat -> "兼容直供 $lv% $t".trim()
+            effective -> "旁路中 $lv% $t".trim()
+            else -> "检测旁路中 · $lv%"
         }
     }
 
@@ -168,6 +261,9 @@ class BypassChargeService : Service() {
             private set
 
         @Volatile var state: String = "未开启"
+            private set
+
+        @Volatile var currentMode: BypassCharge.Mode? = null
             private set
 
         @Volatile private var plugged: Boolean = false

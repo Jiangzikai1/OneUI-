@@ -5,6 +5,7 @@ import android.content.Intent
 import com.zikai.qinghe.R
 import com.zikai.qinghe.core.Feature
 import com.zikai.qinghe.core.FeatureContext
+import com.zikai.qinghe.ui.BypassActivity
 
 /**
  * 全局旁路充电：不玩游戏时也保持三星的「暂停 USB 供电 / 旁路充电」。
@@ -16,7 +17,7 @@ class BypassChargeFeature : Feature {
 
     override val id: String = BypassChargeService.FEATURE_ID
     override val title: String = "全局旁路充电"
-    override val summary: String = "插电直接供电，电池不充不放不发热"
+    override val summary: String = "高出上限旁路，低于下限补电"
     override val iconRes: Int = R.drawable.ic_f_bolt
     override val requiresRoot: Boolean = true
 
@@ -37,5 +38,5 @@ class BypassChargeFeature : Feature {
 
     override fun liveStatus(ctx: FeatureContext): String = BypassChargeService.state
 
-    override fun detailIntent(ctx: Context): Intent? = null
+    override fun detailIntent(ctx: Context): Intent = Intent(ctx, BypassActivity::class.java)
 }

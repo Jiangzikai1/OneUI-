@@ -84,6 +84,11 @@
             android:exported="false"
             android:label="扬声器均衡" />
 
+        <activity
+            android:name=".ui.BypassActivity"
+            android:exported="false"
+            android:label="全局旁路充电" />
+
         <service
             android:name=".features.btlink.BtLinkService"
             android:exported="false"
