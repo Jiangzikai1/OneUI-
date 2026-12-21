@@ -327,16 +327,14 @@ class MainActivity : BaseActivity() {
             if (feature.hasToggle) {
                 val sw = Ui.toggle(this)
                 sw.setCheckedWithoutAnimation(enabled)
-                // 永远可点：环境没齐也允许开，缺什么由副标题和 Toast 说明。
-                // 置灰（isEnabled=false）会让人觉得"点了没反应"，Hey Google 就是这样被误判的。
-                sw.isEnabled = true
-                // 开关永远可点：环境不满足时也允许开，由功能自己的状态行说明缺什么。
-                // 直接 revert 会让人以为"点了没反应"，之前 Hey Google 就是这个体验。
+                // 未锁定时永远可点：环境不齐也允许开，缺什么由副标题和 Toast 说明。
+                // 已锁定：开关直接禁用并置灰，点不动，只能长按卡片解除锁定。
+                sw.isEnabled = !locked
+                sw.alpha = if (locked) 0.45f else 1f
                 sw.onCheckedChange = { checked ->
                     if (!checked && FeatureManager.isLocked(feature)) {
-                        // 防呆：锁定功能不允许用开关关闭
+                        // 兜底：已锁定功能不允许用开关关闭
                         sw.setCheckedWithoutAnimation(true)
-                        UiFeedback.toast("「${feature.title}」已锁定，长按卡片可解除锁定")
                     } else {
                         FeatureManager.setEnabled(feature, checked)
                         if (checked && !activated(feature)) toastWhy(feature)

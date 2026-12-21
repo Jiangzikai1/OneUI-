@@ -48,8 +48,10 @@ class Toggle(context: Context) : View(context) {
         isFocusable = true
     }
 
-    /** 首次渲染时直接落到目标状态，不播放动画（避免列表刷新时开关“跳”一下） */
+    /** 首次渲染/强制回弹时直接落到目标状态，并取消残留动画，避免滑块被旧动画带偏 */
     fun setCheckedWithoutAnimation(value: Boolean) {
+        animator?.cancel()
+        animator = null
         checkedState = value
         progress = if (value) 1f else 0f
         invalidate()
