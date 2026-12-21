@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  前景：一只「轻盒」的轮廓，盒内一根滑杆 + 一个滑块（开关/C 位）。
-  只用一种蓝 (#3D7BFF) + 白，没有渐变、没有阴影 —— 白底上最干净的一版。
-  图形收在 108 的安全区内（21–87），圆形 / 方圆 / 泪滴遮罩下都不会被裁。
+  前景（One UI 浅色系）：
+  - 柔和白色光斑 + 右下淡蓝光晕，营造 One UI 的通透层次
+  - 白色大圆角「轻盒」卡片 + 淡蓝柔和投影
+  - 盒内三组 One UI 蓝滑杆/开关（浅蓝轨道 + #3D7BFF 蓝色滑块）
+  寓意 OneUI 轻盒 = 综合小工具集：WiFi 自动登录、旁路充电、均衡器、保活……每个功能都是一个可独立调节的开关。
+  主体收在 108 安全区（28–80）内，圆形 / 方形 / 泪滴遮罩都不被裁。
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
@@ -10,28 +13,42 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- 盒体轮廓：圆角方框，5.5dp 描边 -->
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M37,26 H71 A16,16 0 0 1 87,42 V66 A16,16 0 0 1 71,82 H37 A16,16 0 0 1 21,66 V42 A16,16 0 0 1 37,26 Z"
-        android:strokeColor="#3D7BFF"
-        android:strokeWidth="5.5"
-        android:strokeLineJoin="round" />
-
-    <!-- 盒内的滑杆 -->
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M37,54 H71"
-        android:strokeColor="#3D7BFF"
-        android:strokeLineCap="round"
-        android:strokeWidth="5.5" />
-
-    <!-- 滑块：先挖一圈白，再落一个蓝点，滑杆在滑块处断开才不糊 -->
+    <!-- 左上柔白高光 -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M63,54 m-9,0 a9,9 0 1,0 18,0 a9,9 0 1,0 -18,0" />
+        android:fillAlpha="0.55"
+        android:pathData="M12,10 m-30,0 a30,30 0 1,0 60,0 a30,30 0 1,0 -60,0" />
+    <!-- 右下淡蓝光晕 -->
+    <path
+        android:fillColor="#9CC0FF"
+        android:fillAlpha="0.28"
+        android:pathData="M94,98 m-44,0 a44,44 0 1,0 88,0 a44,44 0 1,0 -88,0" />
 
+    <!-- 盒体柔和蓝色投影 -->
     <path
         android:fillColor="#3D7BFF"
-        android:pathData="M63,54 m-6,0 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0" />
+        android:fillAlpha="0.20"
+        android:pathData="M44,30.4 H64 A16,16 0 0 1 80,46.4 V66.4 A16,16 0 0 1 64,82.4 H44 A16,16 0 0 1 28,66.4 V46.4 A16,16 0 0 1 44,30.4 Z" />
+
+    <!-- 白色圆角盒体 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M44,28 H64 A16,16 0 0 1 80,44 V64 A16,16 0 0 1 64,80 H44 A16,16 0 0 1 28,64 V44 A16,16 0 0 1 44,28 Z" />
+
+    <!-- 三组浅蓝滑轨 -->
+    <path
+        android:fillColor="#A7C4FF"
+        android:pathData="M40.1,39.4 H49.7 A2.1,2.1 0 0 1 49.7,43.6 H40.1 A2.1,2.1 0 0 1 40.1,39.4 Z
+            M64.3,39.4 H67.9 A2.1,2.1 0 0 1 67.9,43.6 H64.3 A2.1,2.1 0 0 1 64.3,39.4 Z
+            M40.1,51.9 H42.7 A2.1,2.1 0 0 1 42.7,56.1 H40.1 A2.1,2.1 0 0 1 40.1,51.9 Z
+            M57.3,51.9 H67.9 A2.1,2.1 0 0 1 67.9,56.1 H57.3 A2.1,2.1 0 0 1 57.3,51.9 Z
+            M40.1,64.4 H52.7 A2.1,2.1 0 0 1 52.7,68.6 H40.1 A2.1,2.1 0 0 1 40.1,64.4 Z
+            M67.3,64.4 H67.9 A2.1,2.1 0 0 1 67.9,68.6 H67.3 A2.1,2.1 0 0 1 67.3,64.4 Z" />
+
+    <!-- One UI 蓝滑块 -->
+    <path
+        android:fillColor="#3D7BFF"
+        android:pathData="M57,41.5 m-5.2,0 a5.2,5.2 0 1,0 10.4,0 a5.2,5.2 0 1,0 -10.4,0
+            M50,54 m-5.2,0 a5.2,5.2 0 1,0 10.4,0 a5.2,5.2 0 1,0 -10.4,0
+            M60,66.5 m-5.2,0 a5.2,5.2 0 1,0 10.4,0 a5.2,5.2 0 1,0 -10.4,0" />
 </vector>

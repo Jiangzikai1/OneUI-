@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 图标背景：纯白。配蓝色描边的图形，在深浅壁纸上都干净 -->
+<!-- 图标背景：One UI 浅色系 —— 浅蓝白渐变（左上亮白蓝 → 右下淡蓝），干净通透 -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
-    <solid android:color="#FFFFFF" />
+    <gradient
+        android:angle="315"
+        android:startColor="#F2F8FF"
+        android:centerColor="#DCEBFF"
+        android:endColor="#BCD7FF"
+        android:type="linear" />
 </shape>
