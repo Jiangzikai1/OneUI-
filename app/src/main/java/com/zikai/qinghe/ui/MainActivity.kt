@@ -5,6 +5,7 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -205,6 +206,7 @@ class MainActivity : BaseActivity() {
         val items = arrayOf(
             "值守状态：$keepStatus",
             "外观：" + com.zikai.qinghe.core.AppTheme.label(mode) + "（点击切换）",
+            "GitHub 下载地址：github.com/Jiangzikai1/OneUI-",
             "Root 诊断",
             "运行日志",
             "隐藏后台通知"
@@ -219,15 +221,34 @@ class MainActivity : BaseActivity() {
                         )
                         recreate()
                     }
-                    2 -> diagnoseRoot()
-                    3 -> startActivity(Intent(this, LogActivity::class.java))
-                    4 -> runCatching {
+                    2 -> openGithubDownload()
+                    3 -> diagnoseRoot()
+                    4 -> startActivity(Intent(this, LogActivity::class.java))
+                    5 -> runCatching {
                         startActivity(NotificationHelper.channelSettings(this))
                         UiFeedback.toast("把「后台运行」关掉即可，功能不受影响")
                     }.onFailure { UiFeedback.toast("无法打开通知设置") }
                 }
             }
             .show()
+    }
+
+    /** 点击设置里的 GitHub 下载地址：直接用浏览器下载当前版本 APK（失败回退到 Releases 页面） */
+    private fun openGithubDownload() {
+        val ver = versionName()
+        val primary = if (ver.isNotBlank()) {
+            "https://github.com/Jiangzikai1/OneUI-/releases/download/v$ver/qinghe-$ver-debug.apk"
+        } else {
+            "https://github.com/Jiangzikai1/OneUI-/releases/latest"
+        }
+        val fallback = "https://github.com/Jiangzikai1/OneUI-/releases/latest"
+        runCatching {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(primary)))
+            UiFeedback.toast("正在打开 GitHub 下载：qinghe-$ver-debug.apk")
+        }.onFailure {
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(fallback))) }
+                .onFailure { UiFeedback.toast("无法打开浏览器") }
+        }
     }
 
     // ---------------- 功能列表 ----------------

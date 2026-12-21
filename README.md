@@ -68,6 +68,7 @@ git tag v0.4.3 && git push origin v0.4.3
 
 | 版本 | 变更 |
 |---|---|
+| 0.8.6 | 设置弹窗新增「GitHub 下载地址」（github.com/Jiangzikai1/OneUI-），点击直接用浏览器下载当前版本 APK，失败回退到 Releases 最新页面 |
 | 0.8.5 | 全局旁路充电新增二级设置页：可调「低电量下限（恢复充电）/ 高电量上限（进入旁路）」并带迟滞状态机，拔电后重新判断；硬件机型在非 PD/PPS 充电器下自动回退兼容直供保持，S21 等机型用 batt_full_capacity 跟随电量压住截止上限，普通/低压充电器也能实现长期插电电池不过流 |
 | 0.8.4 | 修复重启后 root 已授权但显示未激活（RootShell 失败缓存仅 2 秒自动重探、固定使用探测到的 su 路径、探测先 waitFor 不再卡死）；旁路充电按实时电池电流判断是否真在旁路，未接 PD/PPS 快充时卡片如实显示「已开启 · 需PD/PPS快充」 |
 | 0.8.3 | 无人值守保活改为默认常驻、无法关闭，主界面移除开关，值守状态收进「设置」只读展示；门户登录支持华为/华三 HTTPS 自签交换机门户（/simple/view/login.html、POST /login.cgi 的 UserName/Password/Edition=0），并记录响应 ErrorMsg/body 方便排查「没找到登录表」 |
