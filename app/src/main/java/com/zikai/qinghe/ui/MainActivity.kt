@@ -272,7 +272,8 @@ class MainActivity : BaseActivity() {
 
         FeatureManager.all().forEach { feature ->
             val ok = activated(feature)
-            val enabled = FeatureManager.isEnabled(feature)
+            val locked = FeatureManager.isLocked(feature)
+            val enabled = FeatureManager.isEnabled(feature) || locked
 
             val card = Ui.card(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -295,10 +296,22 @@ class MainActivity : BaseActivity() {
                 orientation = LinearLayout.VERTICAL
                 setPadding(Ui.dp(this@MainActivity, 14f), 0, Ui.dp(this@MainActivity, 10f), 0)
             }
-            texts.addView(Ui.title(this, feature.title, 17f).apply {
+            val titleRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            titleRow.addView(Ui.title(this, feature.title, 17f).apply {
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
             })
+            if (locked) {
+                titleRow.addView(Ui.chip(this, "已锁定", R.color.switch_on).apply {
+                    setTextColor(getColor(R.color.switch_on))
+                }, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginStart = Ui.dp(this@MainActivity, 8f) })
+            }
+            texts.addView(titleRow)
 
             val sub = Ui.title(this, subTextOf(feature), 12.5f).apply {
                 setTextColor(getColor(if (ok) R.color.text_muted else R.color.text_faint))
@@ -320,10 +333,16 @@ class MainActivity : BaseActivity() {
                 // 开关永远可点：环境不满足时也允许开，由功能自己的状态行说明缺什么。
                 // 直接 revert 会让人以为"点了没反应"，之前 Hey Google 就是这个体验。
                 sw.onCheckedChange = { checked ->
-                    FeatureManager.setEnabled(feature, checked)
-                    if (checked && !activated(feature)) toastWhy(feature)
-                    refreshCard(feature)
-                    ui.postDelayed({ refreshCard(feature) }, 700)
+                    if (!checked && FeatureManager.isLocked(feature)) {
+                        // 防呆：锁定功能不允许用开关关闭
+                        sw.setCheckedWithoutAnimation(true)
+                        UiFeedback.toast("「${feature.title}」已锁定，长按卡片可解除锁定")
+                    } else {
+                        FeatureManager.setEnabled(feature, checked)
+                        if (checked && !activated(feature)) toastWhy(feature)
+                        refreshCard(feature)
+                        ui.postDelayed({ refreshCard(feature) }, 700)
+                    }
                 }
                 card.addView(sw)
             } else {
@@ -342,10 +361,45 @@ class MainActivity : BaseActivity() {
                     toastWhy(feature, live)
                 }
             }
+            // 防呆锁定：长按功能卡片弹出「强制开启并锁定 / 解除锁定」
+            card.isLongClickable = true
+            card.setOnLongClickListener {
+                Ui.tap(card)
+                showLockDialog(feature)
+                true
+            }
             listFeatures.addView(card)
         }
 
         refreshStatus()
+    }
+
+    /** 长按功能卡片：确认后强制开启并锁定；已锁定的再次长按可解除锁定 */
+    private fun showLockDialog(feature: Feature) {
+        val locked = FeatureManager.isLocked(feature)
+        if (!locked) {
+            AlertDialog.Builder(this)
+                .setTitle("强制开启并锁定「${feature.title}」？")
+                .setMessage("锁定后该功能会保持强制开启：\n• 点击开关无法关闭，会提示已锁定；\n• 只能长按卡片解除锁定；\n• 手机重启、应用更新或后台被杀后，保活会自动把它重新拉起并继续生效。")
+                .setPositiveButton("锁定") { _, _ ->
+                    FeatureManager.setLocked(feature, true)
+                    renderFeatures()
+                    UiFeedback.toast("已强制开启并锁定「${feature.title}」")
+                }
+                .setNegativeButton("取消", null)
+                .show()
+        } else {
+            AlertDialog.Builder(this)
+                .setTitle("解除锁定「${feature.title}」？")
+                .setMessage("解除后可以正常使用开关手动关闭该功能；已开启状态保持不变。")
+                .setPositiveButton("解除锁定") { _, _ ->
+                    FeatureManager.setLocked(feature, false)
+                    renderFeatures()
+                    UiFeedback.toast("已解除锁定「${feature.title}」")
+                }
+                .setNegativeButton("取消", null)
+                .show()
+        }
     }
 
     private fun subTextOf(feature: Feature): String {

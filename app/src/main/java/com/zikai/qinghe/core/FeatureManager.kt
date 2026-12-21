@@ -45,6 +45,48 @@ object FeatureManager {
     fun isEnabled(f: Feature): Boolean =
         Prefs.of(ctx.app).getBoolean("feature_enabled_${f.id}", false)
 
+    /** 防呆锁定：锁定的功能始终强制开启，不可通过开关关闭 */
+    fun isLocked(f: Feature): Boolean =
+        Prefs.of(ctx.app).getBoolean("feature_locked_${f.id}", false)
+
+    fun lockedFeatures(): List<Feature> = features.values.filter { isLocked(it) }
+
+    /**
+     * 锁定 / 解除锁定。
+     * 锁定时强制开启并立即调用 onEnable 让功能生效；解锁只去掉锁，不改变当前开关状态。
+     */
+    fun setLocked(f: Feature, locked: Boolean) {
+        val prefs = Prefs.of(ctx.app)
+        prefs.edit().putBoolean("feature_locked_${f.id}", locked).apply()
+        if (locked) {
+            if (!isEnabled(f)) {
+                prefs.edit().putBoolean("feature_enabled_${f.id}", true).apply()
+            }
+            runCatching { f.onEnable(ctx) }.onFailure {
+                Logs.e("feature", "锁定并强制开启 ${f.id} 失败: ${it.message}")
+            }
+            syncBackgroundPolicy()
+            Logs.i("feature", "${f.id} 强制开启并锁定")
+        } else {
+            Logs.i("feature", "${f.id} 解除锁定")
+        }
+    }
+
+    /** 把已锁定的功能重新置为开启（开机 / 被杀重启 / 自检时调用，防止被外部改掉） */
+    fun enforceLocks(): Int {
+        val prefs = Prefs.of(ctx.app)
+        var changed = 0
+        features.values.filter { isLocked(it) }.forEach { f ->
+            if (!isEnabled(f)) {
+                prefs.edit().putBoolean("feature_enabled_${f.id}", true).apply()
+                changed++
+                Logs.i("feature", "${f.id} 已锁定，强制恢复为开启")
+            }
+        }
+        if (changed > 0) syncBackgroundPolicy()
+        return changed
+    }
+
     /** 有没有任何功能开着（决定本应用是否允许有后台） */
     fun anyEnabled(): Boolean = features.values.any { isEnabled(it) }
 
@@ -54,6 +96,14 @@ object FeatureManager {
 
     fun setEnabled(f: Feature, enabled: Boolean) {
         val prefs = Prefs.of(ctx.app)
+        if (!enabled && isLocked(f)) {
+            // 已锁定：拒绝关闭请求，保持开启并重新确保生效
+            prefs.edit().putBoolean("feature_enabled_${f.id}", true).apply()
+            runCatching { f.onEnable(ctx) }
+            syncBackgroundPolicy()
+            Logs.i("feature", "${f.id} 已锁定，忽略关闭请求")
+            return
+        }
         prefs.edit().putBoolean("feature_enabled_${f.id}", enabled).apply()
         runCatching {
             if (enabled) f.onEnable(ctx) else f.onDisable(ctx)
@@ -70,6 +120,8 @@ object FeatureManager {
      * @param onlyMissing 保活自检用：只拉起 isRunning=false 的服务型功能，避免重复执行副作用
      */
     fun startEnabledFeatures(onlyMissing: Boolean = false) {
+        // 先把所有锁定功能强制恢复为开启，再统一拉起（开机/被杀重启都走这里）
+        enforceLocks()
         if (!anyEnabled()) {
             Logs.i("feature", "没有开启的功能，不启动任何后台组件")
             return
