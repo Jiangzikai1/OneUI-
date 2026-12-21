@@ -206,7 +206,7 @@ class MainActivity : BaseActivity() {
         val items = arrayOf(
             "值守状态：$keepStatus",
             "外观：" + com.zikai.qinghe.core.AppTheme.label(mode) + "（点击切换）",
-            "GitHub 下载地址：github.com/Jiangzikai1/OneUI-",
+            "GitHub 项目页面：github.com/Jiangzikai1/OneUI-",
             "Root 诊断",
             "运行日志",
             "隐藏后台通知"
@@ -233,22 +233,13 @@ class MainActivity : BaseActivity() {
             .show()
     }
 
-    /** 点击设置里的 GitHub 下载地址：直接用浏览器下载当前版本 APK（失败回退到 Releases 页面） */
+    /** 点击设置里的 GitHub 入口：固定跳转项目主页，后续任何版本迭代都不会失效 */
     private fun openGithubDownload() {
-        val ver = versionName()
-        val primary = if (ver.isNotBlank()) {
-            "https://github.com/Jiangzikai1/OneUI-/releases/download/v$ver/qinghe-$ver-debug.apk"
-        } else {
-            "https://github.com/Jiangzikai1/OneUI-/releases/latest"
-        }
-        val fallback = "https://github.com/Jiangzikai1/OneUI-/releases/latest"
+        val url = "https://github.com/Jiangzikai1/OneUI-"
         runCatching {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(primary)))
-            UiFeedback.toast("正在打开 GitHub 下载：qinghe-$ver-debug.apk")
-        }.onFailure {
-            runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(fallback))) }
-                .onFailure { UiFeedback.toast("无法打开浏览器") }
-        }
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            UiFeedback.toast("正在打开 GitHub 项目页面")
+        }.onFailure { UiFeedback.toast("无法打开浏览器") }
     }
 
     // ---------------- 功能列表 ----------------
