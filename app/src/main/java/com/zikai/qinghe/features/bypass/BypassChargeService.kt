@@ -9,6 +9,7 @@ import android.os.BatteryManager
 import android.os.IBinder
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
+import com.zikai.qinghe.R
 import com.zikai.qinghe.core.FeatureManager
 import com.zikai.qinghe.core.Logs
 import com.zikai.qinghe.core.RootShell
@@ -54,7 +55,9 @@ class BypassChargeService : Service() {
         NotificationHelper.ensureChannel(this)
         startForeground(
             NotificationHelper.NOTIFICATION_ID + 2,
-            NotificationHelper.build(this, "全局旁路充电", "按电量阈值自动切换充电 / 旁路供电")
+            NotificationHelper.build(
+                this, "全局旁路充电", "按电量阈值自动切换充电 / 旁路供电", R.drawable.ic_stat_bolt
+            )
         )
         running = true
         registerBatteryReceiver()

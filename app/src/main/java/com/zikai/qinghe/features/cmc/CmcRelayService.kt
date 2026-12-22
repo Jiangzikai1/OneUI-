@@ -4,6 +4,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.os.IBinder
+import com.zikai.qinghe.R
 import com.zikai.qinghe.core.FeatureManager
 import com.zikai.qinghe.core.Logs
 import com.zikai.qinghe.core.RootShell
@@ -39,7 +40,9 @@ class CmcRelayService : Service() {
         NotificationHelper.ensureChannel(this)
         startForeground(
             NotificationHelper.NOTIFICATION_ID + 1,
-            NotificationHelper.build(this, "跨设备通话路由", "正在监听 Samsung Push")
+            NotificationHelper.build(
+                this, "跨设备通话路由", "正在监听 Samsung Push", R.drawable.ic_stat_call
+            )
         )
         running = true
         scope.launch { loop() }

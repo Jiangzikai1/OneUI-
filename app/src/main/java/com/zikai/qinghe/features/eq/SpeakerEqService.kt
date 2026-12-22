@@ -13,6 +13,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.IBinder
 import androidx.core.content.ContextCompat
+import com.zikai.qinghe.R
 import com.zikai.qinghe.core.FeatureManager
 import com.zikai.qinghe.core.Logs
 import com.zikai.qinghe.core.UiFeedback
@@ -39,7 +40,7 @@ class SpeakerEqService : Service() {
         NotificationHelper.ensureChannel(this)
         startForeground(
             NotificationHelper.NOTIFICATION_ID + 3,
-            NotificationHelper.build(this, "扬声器均衡", "运行中")
+            NotificationHelper.build(this, "扬声器均衡", "运行中", R.drawable.ic_stat_eq)
         )
         running = true
         listenAudioRoute()

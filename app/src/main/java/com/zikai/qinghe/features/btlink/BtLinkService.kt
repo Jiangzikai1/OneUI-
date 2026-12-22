@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.IBinder
 import androidx.core.content.ContextCompat
+import com.zikai.qinghe.R
 import com.zikai.qinghe.core.FeatureManager
 import com.zikai.qinghe.core.Logs
 import com.zikai.qinghe.core.RootShell
@@ -42,8 +43,8 @@ class BtLinkService : Service() {
         super.onCreate()
         NotificationHelper.ensureChannel(this)
         startForeground(
-            NotificationHelper.NOTIFICATION_ID + 2,
-            NotificationHelper.build(this, "蓝牙联动", "运行中")
+            NotificationHelper.NOTIFICATION_ID + 5,
+            NotificationHelper.build(this, "蓝牙联动", "运行中", R.drawable.ic_stat_bt)
         )
         running = true
         runCatching {

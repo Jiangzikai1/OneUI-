@@ -18,6 +18,9 @@ import com.zikai.qinghe.ui.MainActivity
  *  - 内容固定为一行「运行中」，不再随登录成功/失败频繁改写。
  *
  * 需要告知用户的事件（登录成功、被顶号）改用 Toast，且只在应用前台时弹。
+ *
+ * 状态栏小图标按功能类型区分（iconRes）：WiFi 扇形 / 闪电 / 听筒 / 均衡器 / 盾牌 / 蓝牙，
+ * 通知栏里一眼就能看出是哪一项功能在运行。频道沿用同一个（用户关掉「后台运行」即可整体静默）。
  */
 object NotificationHelper {
 
@@ -42,7 +45,12 @@ object NotificationHelper {
         }
     }
 
-    fun build(ctx: Context, title: String, text: String): Notification {
+    fun build(
+        ctx: Context,
+        title: String,
+        text: String,
+        iconRes: Int = R.drawable.ic_stat_wifi
+    ): Notification {
         val pi = PendingIntent.getActivity(
             ctx,
             0,
@@ -50,7 +58,7 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return Notification.Builder(ctx, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_wifi)
+            .setSmallIcon(iconRes)
             .setContentTitle(title)
             .setContentText(text)
             // 不用 setOngoing(true)：那样在 Android 13+ 会让用户划不掉（NO_CLEAR），
@@ -74,8 +82,13 @@ object NotificationHelper {
             .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, CHANNEL_ID)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
-    fun update(ctx: Context, title: String, text: String) {
+    fun update(
+        ctx: Context,
+        title: String,
+        text: String,
+        iconRes: Int = R.drawable.ic_stat_wifi
+    ) {
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
-        runCatching { nm.notify(NOTIFICATION_ID, build(ctx, title, text)) }
+        runCatching { nm.notify(NOTIFICATION_ID, build(ctx, title, text, iconRes)) }
     }
 }

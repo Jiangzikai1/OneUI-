@@ -3,6 +3,7 @@ package com.zikai.qinghe.features.keepalive
 import android.app.Service
 import android.content.Intent
 import android.os.IBinder
+import com.zikai.qinghe.R
 import com.zikai.qinghe.core.FeatureManager
 import com.zikai.qinghe.core.Logs
 import com.zikai.qinghe.features.wifi.NotificationHelper
@@ -18,7 +19,9 @@ class KeepAliveService : Service() {
         NotificationHelper.ensureChannel(this)
         startForeground(
             NOTIFICATION_ID,
-            NotificationHelper.build(this, "无人值守保活", "开机自启 · 每 60 秒自检并拉起已开启功能")
+            NotificationHelper.build(
+                this, "无人值守保活", "开机自启 · 每 60 秒自检并拉起已开启功能", R.drawable.ic_stat_keepalive
+            )
         )
         running = true
     }

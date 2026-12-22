@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
+import com.zikai.qinghe.R
 import com.zikai.qinghe.core.FeatureManager
 import com.zikai.qinghe.core.Logs
 import com.zikai.qinghe.core.Prefs
@@ -95,7 +96,7 @@ class WifiAutoLoginService : Service() {
         NotificationHelper.ensureChannel(this)
         startForeground(
             NotificationHelper.NOTIFICATION_ID,
-            NotificationHelper.build(this, "WiFi 自动登录", "运行中")
+            NotificationHelper.build(this, "WiFi 自动登录", "运行中", R.drawable.ic_stat_wifi)
         )
         registerCallbacks()
         runCatching {
