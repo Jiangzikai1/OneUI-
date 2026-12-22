@@ -55,6 +55,11 @@ object SipGuard {
     private const val KEY_VSA_ONLINE = "sip_online_vsa"
     private const val KEY_SHZ_ONLINE = "sip_online_shizuku"
     private const val KEY_LAST_HOURLY = "sip_last_hourly_push"
+    private const val KEY_FOLLOWUP_LEFT = "sip_followup_left"
+    private const val KEY_FOLLOWUP_NEXT = "sip_followup_next"
+    /** 断网恢复补推：断网信息推送后，每 3 分钟再推一次当前状态，共再推 2 次 */
+    private const val FOLLOWUP_TIMES = 2
+    private const val FOLLOWUP_GAP_MS = 3 * 60_000L
     private val INCOMING_TYPES = setOf(1, 3, 5, 6)
 
     private val running = AtomicBoolean(false)
@@ -292,6 +297,7 @@ object SipGuard {
         )
         maybeHourlyPush(ctx, !lpInst || lpOnline, !vsaInst || vsaOnline, !shzInst || shzOnline)
         flushOutage(ctx, !lpInst || lpOnline, !vsaInst || vsaOnline, !shzInst || shzOnline)
+        maybeFollowupPush(ctx, !lpInst || lpOnline, !vsaInst || vsaOnline, !shzInst || shzOnline)
         DingTalk.retryPendingAsync(ctx)
 
         // 1) Shizuku 服务被杀了 → 用它自己的 root 启动方式拉回来（VSA 依赖它）
@@ -410,6 +416,35 @@ object SipGuard {
             "断网期间来电：$callText"
         val status = buildStatusMessage(ctx, lpOk, vsaOk, shzOk)
         DingTalk.notifyAsync(ctx, "$outage\n$status")
+        // 刚恢复网络时 SIP 可能还没刷新/重新注册：3 分钟后再补推两次当前状态
+        Prefs.of(ctx).edit()
+            .putInt(KEY_FOLLOWUP_LEFT, FOLLOWUP_TIMES)
+            .putLong(KEY_FOLLOWUP_NEXT, System.currentTimeMillis() + FOLLOWUP_GAP_MS)
+            .apply()
+    }
+
+    /**
+     * 断网恢复后的状态复查：在断网信息推送之后，每 3 分钟再推一次当前状态，共 2 次
+     * （时间点存 Prefs，进程被杀/重启后仍会继续）。
+     */
+    private fun maybeFollowupPush(ctx: Context, lpOk: Boolean, vsaOk: Boolean, shzOk: Boolean) {
+        val prefs = Prefs.of(ctx)
+        val left = prefs.getInt(KEY_FOLLOWUP_LEFT, 0)
+        if (left <= 0) return
+        val next = prefs.getLong(KEY_FOLLOWUP_NEXT, 0L)
+        val now = System.currentTimeMillis()
+        if (now < next) return
+        DingTalk.notifyAsync(ctx, buildStatusMessage(ctx, lpOk, vsaOk, shzOk))
+        val remain = left - 1
+        if (remain <= 0) {
+            prefs.edit().remove(KEY_FOLLOWUP_LEFT).remove(KEY_FOLLOWUP_NEXT).apply()
+        } else {
+            prefs.edit()
+                .putInt(KEY_FOLLOWUP_LEFT, remain)
+                .putLong(KEY_FOLLOWUP_NEXT, now + FOLLOWUP_GAP_MS)
+                .apply()
+        }
+        Logs.i(TAG, "断网恢复补推状态（剩余 $remain 次）")
     }
 
     private fun queryIncomingNumbers(start: Long, end: Long): List<String> {

@@ -12,7 +12,7 @@
 
 | 模块 | 说明 | 依赖 |
 |---|---|---|
-| WiFi 网页认证自动登录 | 探测 captive portal，自动提交账号密码；无人值守强制开 WiFi、自动连已保存网络（含仅 WiFi 密码的家庭网）；双设备被顶号时退避让位 | 可选 root / LSPosed |
+| WiFi 网页认证自动登录 | 探测 captive portal，自动提交账号密码；无人值守强制开 WiFi、自动连已保存网络（含仅 WiFi 密码的家庭网）；二级页可手动添加扫描不到/隐藏的网络；系统里连接过的 WiFi（含密码）自动备份到本应用账号库，系统配置丢失后仍可重新连接；双设备被顶号时退避让位 | 可选 root / LSPosed |
 | OneUI 均衡器（扬声器均衡） | 10 段 EQ + 低频压缩（MBC），蓝牙连接自动还原原厂 | 无 |
 | 全局旁路充电 | 电量阈值自动切换：高于上限进入旁路/兼容直供（充电器供系统、电池不过流），低于下限恢复充电；二级页可调上下限；硬件 pass_through 机型接非 PD/PPS 充电器自动回退兼容直供，S21 等无节点机型用 batt_full_capacity 保持 | root |
 | 跨设备通话路由（CMC） | 港版/国行混刷后本机 relay，让平板也能接打电话 | root |
@@ -21,12 +21,12 @@
 | SIP 三应用保活 | 主界面「SIP 应用保活」总开关（一个开关同时管 Linphone 与 Voice SIP Agent，默认开启，可长按锁定）；每 60 秒自检 + root 看门狗每 20 秒兜底：同时守护本应用、Linphone、Voice SIP Agent 与 Shizuku；进程/前台服务掉线用 `monkey` 拉起，Shizuku 用 `libshizuku.so --apk` 拉回，VSA 未绑定 Shizuku 时拉到前台重绑；关闭后不再拉起/重绑/白名单放行/钉钉推送，状态点仍探测 | root |
 | SIP 在线状态 | 主界面三个小绿点：Linphone（已注册）、Voice SIP Agent（`takeover=on` 且 `sip=ready/up`）、Shizuku (root)（`shizuku_server` 运行）；在线绿、离线灰 | root |
 | 钉钉机器人推送 | 设置里填 Webhook（支持加签密钥、加密保存、测试发送）；markdown 加粗标题 `OneUI轻盒(机型)`，正文推送 `当前电量 / 状态（旁路·充电中·未充电）/ SIP（正常或断联项）`；链路离线立即推、每小时整点推、发送失败挂起并在后续自检补发 | 网络 |
-| 断网记录与来电补推 | 记录断网开始/结束时间，恢复后第一次自检推送「断网时段 + 断网期间来电号码（root 查系统通话记录：来电/未接/拒接/拦截）+ 当前状态」 | root + 网络 |
+| 断网记录与来电补推 | 记录断网开始/结束时间，恢复后第一次自检推送「断网时段 + 断网期间来电号码（root 查系统通话记录：来电/未接/拒接/拦截）+ 当前状态」；随后第 3 分钟、第 6 分钟各再推一次当前状态（共补推 2 次，给 SIP 重新注册留时间） | root + 网络 |
 
 ## 无人值守守卫（默认常驻，不可关闭）
 
 - 开机自启、进程/服务被杀拉起已开启功能；主界面不提供开关（已从功能卡片移除）
-- 多层兜底：`BOOT_COMPLETED`/更新/解锁广播 + 前台 `START_STICKY` 守护 + 每分钟 Alarm 自检 + 15 分钟 JobScheduler + root 下 `service.d` 看门狗 `QZ_WATCHDOG_V2`（每 20 秒兜底本应用、Shizuku、Linphone、Voice SIP Agent 进程，带版本参数防重复）与 doze/standby/appops/精确闹钟放行
+- 多层兜底：`BOOT_COMPLETED`/更新/解锁广播 + 前台 `START_STICKY` 守护 + 每分钟 Alarm 自检 + 15 分钟 JobScheduler + root 下 `service.d` 看门狗 `QZ_WATCHDOG_V3`（每 20 秒兜底本应用；SIP 保活开关开启时同时兜底 Shizuku、Linphone、Voice SIP Agent 进程，带版本参数防重复）与 doze/standby/appops/精确闹钟放行
 - 看门狗脚本在升级时会自动替换旧实例；`KeepAlive` 自检同时刷新 SIP 状态、整点推送、断网补推与钉钉补发
 - **值守状态只在「设置」里查看**：主页点设置卡片，第一行即「值守状态：值守中 · 60 秒自检（· root看门狗在线）」，只读不可关
 - 设置弹窗项目：值守状态 / 外观 / GitHub 项目页面 / 钉钉机器人 / Root 诊断 / 运行日志（原「隐藏后台通知」入口已移除）
@@ -58,7 +58,7 @@ gradle assembleDebug --offline      # 本仓库未提交 gradlew，直接使用�
 推一个 `v*` tag，GitHub Actions 会自动构建 APK 并挂到 Release 上：
 
 ```bash
-git tag v0.8.15 && git push origin main --tags
+git tag v0.8.16 && git push origin main --tags
 ```
 
 > **每次发版必须 commit + tag 一起推**：改完 `app/build.gradle.kts` 的 `versionName`/`versionCode` 并更新本文件版本记录后，
@@ -72,12 +72,13 @@ git tag v0.8.15 && git push origin main --tags
 
 ## 版本记录
 
-当前版本：**0.8.15**（versionCode 37）。`v0.4.3` 起有 Git 提交与发布日期；更早版本（0.1.0–0.4.2）来自仓库建立前的迭代，日期以「—」标注。
+当前版本：**0.8.16**（versionCode 38）。`v0.4.3` 起有 Git 提交与发布日期；更早版本（0.1.0–0.4.2）来自仓库建立前的迭代，日期以「—」标注。
 
 ### 0.8.x（旁路充电、无人值守与 SIP 保活 / 钉钉告警）
 
 | 版本 | 日期 | 变更 |
 |---|---|---|
+| 0.8.16 | 2026-12-22 | 主界面功能卡片图标底色/图标色与开关实时同步（切换开关立即变色，无需重进页面）；断网恢复推送断网信息后，第 3、6 分钟各补推一次当前状态（共 2 次，防 SIP 状态未及时刷新）；WiFi 账号二级页新增「添加网络」行（手动填写扫描不到/隐藏的 WiFi），并用 root 读取系统 WiFi 配置把连接过的网络（含密码）自动备份进应用账号库（加密持久化，不覆盖已有门户账号），系统 WiFi 配置丢失后仍可自动重连；WiFi 连接日志不再输出密码 |
 | 0.8.15 | 2026-12-22 | 新增「SIP 应用保活」总开关：Linphone 与 Voice SIP Agent 共用一个开关（默认开启，支持长按防呆锁定）；关闭后 SipGuard 不再拉起/重绑/放行白名单/推钉钉，root 看门狗 `QZ_WATCHDOG_V3` 也跳过 SIP 进程检查；主界面三个状态小绿点仍继续探测 |
 | 0.8.14 | 2026-12-22 | 钉钉推送改 markdown 加粗标题 `OneUI轻盒(机型)`；正文三行：`当前电量：xx%` / `状态：旁路\|充电中\|未充电` / `SIP：正常` 或异常列表（`linphone已断联`、`voice sip agent已断联`、`shizuku已断联`，顿号分隔）；新增每小时整点推送一次；新增断网监测：记录断网起止，恢复后首次自检推送断网时段 + 期间来电号码（root 查通话记录）+ 当前状态；关键词 SIP 始终包含 |
 | 0.8.13 | 2026-12-22 | 主界面新增 SIP 在线状态条（Linphone / Voice SIP Agent / Shizuku (root) 三个小绿点）；设置新增钉钉机器人 Webhook（加签密钥、测试发送、加密保存），链路离线自动推送、发送失败后续自检补发；移除设置里的「隐藏后台通知」入口 |

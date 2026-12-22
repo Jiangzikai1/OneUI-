@@ -1,6 +1,7 @@
 package com.zikai.qinghe.ui
 
 import android.os.Bundle
+import android.os.SystemClock
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -24,6 +25,9 @@ import com.zikai.qinghe.features.wifi.WifiSuggester
  */
 class WifiDetailActivity : BaseActivity() {
 
+    @Volatile
+    private var lastSysSyncAt = 0L
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         showList()
@@ -42,12 +46,28 @@ class WifiDetailActivity : BaseActivity() {
     // ---------------- 列表 ----------------
 
     private fun showList() {
+        // 系统里连接过的 WiFi 自动备份进账号库（root 读系统配置），有新条目时刷新列表
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastSysSyncAt > 30_000L) {
+            lastSysSyncAt = now
+            Thread {
+                val n = runCatching { WifiAccounts.syncFromSystem(this) }.getOrDefault(0)
+                if (n > 0) runOnUiThread {
+                    if (!isFinishing) {
+                        UiFeedback.toast("已备份 $n 个连接过的 WiFi")
+                        showList()
+                    }
+                }
+            }.start()
+        }
+
         val content = page()
         content.addView(Ui.pageHeader(this, "WiFi 账号") { finish() })
 
         val ssid = NetUtil.ssid(this)
         val accounts = WifiAccounts.loadAll(this)
 
+        val top = Ui.Group(this)
         // 当前网络：一键把现在连着的这个网络加进来
         if (!ssid.isNullOrBlank()) {
             val exist = accounts.firstOrNull { it.key == ssid.trim().lowercase() }
@@ -58,10 +78,24 @@ class WifiDetailActivity : BaseActivity() {
                 Ui.tap(row)
                 showEditor(exist ?: WifiAccount(ssid = ssid, security = NetUtil.currentSecurityType(this), autoConnect = true), existing = exist != null)
             }
-            val g = Ui.Group(this)
-            g.addRow(row)
-            content.addView(g)
+            top.addRow(row)
         }
+        // 手动添加：扫描不到 / 隐藏 / 当前不在范围内的网络
+        val addRow = Ui.settingRow(this, "添加网络", "手动填写扫描不到或隐藏的 WiFi")
+        addRow.addView(Ui.chevron(this))
+        addRow.isClickable = true
+        addRow.setOnClickListener {
+            Ui.tap(addRow)
+            showEditor(WifiAccount(security = "wpa2", autoConnect = true), existing = false)
+        }
+        top.addRow(addRow)
+        content.addView(top)
+
+        content.addView(Ui.title(this, "系统里连接过的 WiFi 会自动备份到这里（含密码），系统 WiFi 配置丢失后仍可重新连接", 12f).apply {
+            setTextColor(getColor(R.color.text_muted))
+            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
+            setPadding(Ui.dp(this@WifiDetailActivity, 4f), 0, Ui.dp(this@WifiDetailActivity, 4f), Ui.dp(this@WifiDetailActivity, 14f))
+        })
 
         if (accounts.isEmpty()) {
             content.addView(Ui.title(this, "还没有保存任何网络", 13f).apply {
@@ -77,8 +111,14 @@ class WifiDetailActivity : BaseActivity() {
                     this,
                     account.ssid.ifBlank { "任意门户 WiFi" },
                     buildString {
-                        append(account.login.ifBlank { if (account.security == "open") "未填账号" else "仅 WiFi 密码" })
-                        if (account.security == "open") append(" · 开放网络")
+                        if (account.login.isNotBlank()) {
+                            append(account.login)
+                            if (account.security == "open") append(" · 开放网络")
+                        } else if (account.security == "open") {
+                            append("开放网络")
+                        } else {
+                            append("仅 WiFi 密码")
+                        }
                         if (account.ssid.isNotBlank()) append(" · 自动连接")
                     }
                 )

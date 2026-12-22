@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -15,6 +16,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -60,6 +62,10 @@ class MainActivity : BaseActivity() {
 
     /** 每张卡的副标题（运行态显示实时状态），刷新时只改文字不重建 */
     private val liveSubs = HashMap<String, TextView>()
+
+    /** 每张卡的圆形图标 + 上次着色状态：开关切换时即时变色，不用整页重建 */
+    private val liveIcons = HashMap<String, FrameLayout>()
+    private val liveIconActive = HashMap<String, Boolean>()
 
     @Volatile private var rootOk = false
     @Volatile private var lspOk = false
@@ -351,7 +357,7 @@ class MainActivity : BaseActivity() {
                 android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
         val hint = TextView(this).apply {
-            text = "每小时整点推送一次当前状态；Linphone / Voice SIP Agent / Shizuku 任一掉线时立即推送。\n内容：当前电量、充电状态（旁路/充电中/未充电）、SIP 状态。\n机器人安全设置选「自定义关键词」填：SIP；选「加签」则填上方密钥。"
+            text = "每小时整点推送一次当前状态；Linphone / Voice SIP Agent / Shizuku 任一掉线时立即推送。\n断网恢复时推送断网时段与期间来电，随后第 3、6 分钟各再推一次当前状态。\n内容：当前电量、充电状态（旁路/充电中/未充电）、SIP 状态。\n机器人安全设置选「自定义关键词」填：SIP；选「加签」则填上方密钥。"
             textSize = 11.5f
             setTextColor(getColor(R.color.text_muted))
             setPadding(0, Ui.dp(this@MainActivity, 8f), 0, 0)
@@ -447,6 +453,8 @@ class MainActivity : BaseActivity() {
     private fun renderFeatures() {
         listFeatures.removeAllViews()
         liveSubs.clear()
+        liveIcons.clear()
+        liveIconActive.clear()
 
         FeatureManager.all().forEach { feature ->
             val ok = activated(feature)
@@ -461,14 +469,15 @@ class MainActivity : BaseActivity() {
             }
 
             // 开启时蓝底白图标，关闭时灰底白图标 —— 参考图就是这个逻辑
-            card.addView(
-                Ui.iconCircle(
-                    ctx = this,
-                    iconRes = if (feature.iconRes != 0) feature.iconRes else R.drawable.ic_f_gear,
-                    bgRes = if (enabled && ok) R.color.switch_on else R.color.surface_alt,
-                    tintRes = if (enabled && ok) R.color.on_accent else R.color.text_primary
-                )
+            val icon = Ui.iconCircle(
+                ctx = this,
+                iconRes = if (feature.iconRes != 0) feature.iconRes else R.drawable.ic_f_gear,
+                bgRes = if (enabled && ok) R.color.switch_on else R.color.surface_alt,
+                tintRes = if (enabled && ok) R.color.on_accent else R.color.text_primary
             )
+            card.addView(icon)
+            liveIcons[feature.id] = icon
+            liveIconActive[feature.id] = enabled && ok
 
             val texts = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -593,6 +602,21 @@ class MainActivity : BaseActivity() {
         val sub = liveSubs[feature.id] ?: return
         val text = subTextOf(feature)
         if (sub.text != text) sub.text = text
+        // 图标底色/图标色与开关状态实时同步：开启蓝底白图标，关闭灰底描边
+        val icon = liveIcons[feature.id] ?: return
+        val active = (FeatureManager.isEnabled(feature) || FeatureManager.isLocked(feature)) && activated(feature)
+        if (liveIconActive[feature.id] != active) {
+            val bg = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(getColor(if (active) R.color.switch_on else R.color.surface_alt))
+                if (!active) setStroke(maxOf(1, Ui.dp(this@MainActivity, 0.8f)), getColor(R.color.divider))
+            }
+            icon.background = bg
+            (icon.getChildAt(0) as? ImageView)?.imageTintList = ColorStateList.valueOf(
+                getColor(if (active) R.color.on_accent else R.color.text_primary)
+            )
+            liveIconActive[feature.id] = active
+        }
     }
 
     private fun refreshAllCards() {

@@ -179,12 +179,17 @@ object WifiConnector {
             }
         }
 
+        val safeLabel = if (wifiPsk) {
+            "cmd wifi connect-network \"$ssid\" wpa2/wpa3 <密码已隐藏>"
+        } else {
+            "cmd wifi connect-network \"$ssid\" open"
+        }
         commands.forEach { cmd ->
             val out = RootShell.exec(cmd, timeoutSec = 15)
             val ok = out.contains("success", ignoreCase = true) ||
                 out.contains("connected", ignoreCase = true) ||
                 (!out.contains("fail", ignoreCase = true) && !out.contains("error", ignoreCase = true))
-            Logs.i("wifi", "连接 $ssid: $cmd -> ${out.lineSequence().firstOrNull()?.take(60) ?: "无输出"}")
+            Logs.i("wifi", "连接 $ssid: $safeLabel -> ${out.lineSequence().firstOrNull()?.take(60) ?: "无输出"}")
             if (ok) return true
         }
         return false

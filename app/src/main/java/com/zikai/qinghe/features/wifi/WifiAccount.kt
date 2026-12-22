@@ -3,6 +3,7 @@ package com.zikai.qinghe.features.wifi
 import android.content.Context
 import com.zikai.qinghe.core.Logs
 import com.zikai.qinghe.core.Prefs
+import com.zikai.qinghe.core.RootShell
 import com.zikai.qinghe.core.Secrets
 import org.json.JSONArray
 import org.json.JSONObject
@@ -114,6 +115,142 @@ object WifiAccounts {
         loadAll(ctx).filter {
             it.ssid.isNotBlank() && (it.security == "open" || it.password.isNotBlank())
         }
+
+    /** 按 SSID 找已保存条目（不要求 ready，包含仅 WiFi 密码 / 导入的网络） */
+    fun findBySsid(ctx: Context, ssid: String?): WifiAccount? {
+        if (ssid.isNullOrBlank()) return null
+        return loadAll(ctx).firstOrNull { it.key == ssid.trim().lowercase() }
+    }
+
+    /**
+     * 把系统里保存过（连接过）的 WiFi 备份进本应用账号（需 root 读系统 WiFi 配置）。
+     *
+     * 目的：系统 WiFi 配置在重启或极端情况下丢失时，应用自己还留着 SSID + 密码，
+     * 可以通过建议网络 / `cmd wifi connect-network` 重新连上。
+     * 只新增没有的 SSID，或给已有但缺密码的条目补上密码；
+     * 已有账号的登录账号、密码、安全类型一律不覆盖（避免冲掉门户账号）。
+     *
+     * @return 新增或补全的条数
+     */
+    fun syncFromSystem(ctx: Context): Int {
+        if (!RootShell.isAvailable()) return 0
+        val xml = RootShell.exec(
+            "for f in /data/misc/apexdata/com.android.wifi/WifiConfigStore.xml /data/misc/wifi/WifiConfigStore.xml; " +
+                "do [ -f \"\$f\" ] && cat \"\$f\" && break; done",
+            timeoutSec = 15
+        )
+        if (xml.isBlank()) return 0
+        val imported = parseSystemNetworks(xml)
+        if (imported.isEmpty()) return 0
+        val list = loadAll(ctx).toMutableList()
+        var changed = 0
+        imported.forEach { imp ->
+            val idx = list.indexOfFirst { it.key == imp.key }
+            if (idx < 0) {
+                list.add(imp)
+                changed++
+            } else {
+                val cur = list[idx]
+                if (cur.password.isBlank() && imp.password.isNotBlank() && cur.security != "open") {
+                    list[idx] = cur.copy(password = imp.password, security = imp.security)
+                    changed++
+                }
+            }
+        }
+        if (changed > 0) {
+            saveAll(ctx, list)
+            Logs.i("accounts", "已从系统备份 $changed 个连接过的 WiFi（含密码）")
+        }
+        return changed
+    }
+
+    /** 解析系统 WifiConfigStore.xml：同一 SSID 多个配置时优先带密码的，其次开放网络 */
+    private fun parseSystemNetworks(xml: String): List<WifiAccount> {
+        val best = LinkedHashMap<String, WifiAccount>()
+        val netRe = Regex("<Network>([\\s\\S]*?)</Network>")
+        val ssidRe = Regex("<string name=\"SSID\">([^<]*)</string>")
+        val pskRe = Regex("<string name=\"PreSharedKey\">([^<]*)</string>")
+        val secRe = Regex("<int name=\"SecurityType\" value=\"(\\d+)\" />\\s*<boolean name=\"IsEnabled\" value=\"true\"")
+        netRe.findAll(xml).forEach { m ->
+            val block = m.groupValues[1]
+            if (!block.contains("<WifiConfiguration>")) return@forEach
+            val ssidRaw = ssidRe.find(block)?.groupValues?.get(1) ?: return@forEach
+            val ssid = wifiString(ssidRaw).trim()
+            if (ssid.isEmpty()) return@forEach
+            val psk = pskRe.find(block)?.groupValues?.get(1)?.let { wifiString(it) }
+                ?.takeIf { it.length in 8..63 }
+            val secTypes = secRe.findAll(block).mapNotNull { it.groupValues[1].toIntOrNull() }.toSet()
+            val open = 0 in secTypes
+            val candidate = when {
+                psk != null -> WifiAccount(
+                    ssid = ssid, password = psk, security = "wpa2",
+                    autoLogin = true, autoConnect = true
+                )
+                open -> WifiAccount(
+                    ssid = ssid, password = "", security = "open",
+                    autoLogin = true, autoConnect = true
+                )
+                else -> return@forEach
+            }
+            val old = best[candidate.key]
+            if (old == null || (old.password.isBlank() && candidate.password.isNotBlank())) {
+                best[candidate.key] = candidate
+            }
+        }
+        return best.values.toList()
+    }
+
+    /** WifiConfiguration 的字符串是「XML 转义 + 外层引号 + 反斜杠转义」 */
+    private fun wifiString(raw: String): String {
+        var s = decodeXml(raw).trim()
+        if (s.length >= 2 && s.startsWith("\"") && s.endsWith("\"")) {
+            s = s.substring(1, s.length - 1)
+            val sb = StringBuilder(s.length)
+            var i = 0
+            while (i < s.length) {
+                val c = s[i]
+                if (c == '\\' && i + 1 < s.length) {
+                    sb.append(s[i + 1]); i += 2
+                } else {
+                    sb.append(c); i++
+                }
+            }
+            s = sb.toString()
+        }
+        return s
+    }
+
+    private fun decodeXml(s: String): String {
+        if (!s.contains('&')) return s
+        val sb = StringBuilder(s.length)
+        var i = 0
+        while (i < s.length) {
+            val c = s[i]
+            if (c == '&') {
+                val end = s.indexOf(';', i)
+                if (end > i && end - i <= 10) {
+                    val ent = s.substring(i + 1, end)
+                    val rep = when {
+                        ent == "quot" -> "\""
+                        ent == "amp" -> "&"
+                        ent == "lt" -> "<"
+                        ent == "gt" -> ">"
+                        ent == "apos" -> "'"
+                        ent.startsWith("#x") || ent.startsWith("#X") ->
+                            ent.substring(2).toIntOrNull(16)?.let { String(Character.toChars(it)) }
+                        ent.startsWith("#") ->
+                            ent.substring(1).toIntOrNull()?.let { String(Character.toChars(it)) }
+                        else -> null
+                    }
+                    if (rep != null) {
+                        sb.append(rep); i = end + 1; continue
+                    }
+                }
+            }
+            sb.append(c); i++
+        }
+        return sb.toString()
+    }
 
     // ---------------- v1 迁移 ----------------
 

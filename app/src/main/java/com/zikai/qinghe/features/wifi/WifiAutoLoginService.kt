@@ -56,6 +56,9 @@ class WifiAutoLoginService : Service() {
     /** 上次尝试"主动连网"的时间，避免反复调 shell */
     private var lastConnectTryAt = 0L
 
+    /** 上次把系统已保存 WiFi 备份进账号库的时间 */
+    private var lastSysSyncAt = 0L
+
     @Volatile
     private var wifiNetwork: Network? = null
     private var attempts = 0
@@ -115,6 +118,8 @@ class WifiAutoLoginService : Service() {
                 WifiConnector.ensureWifiOn(this@WifiAutoLoginService)
                 WifiSuggester.sync(this@WifiAutoLoginService)
             }.onFailure { Logs.w("wifi", "初始化自动连网失败: ${it.message}") }
+            // 系统里连接过的 WiFi（含密码）永久备份到应用账号库
+            syncSystemAccounts(force = true)
         }
         running = true
         setEvent("服务已启动，等待网络事件")
@@ -154,6 +159,7 @@ class WifiAutoLoginService : Service() {
         val cb = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 wifiNetwork = network
+                syncSystemAccounts()
                 trigger("WiFi 已连接")
             }
 
@@ -258,9 +264,15 @@ class WifiAutoLoginService : Service() {
             val ssid = NetUtil.ssid(this)
             val account = WifiAccounts.match(this, ssid)
             if (account == null) {
-                setEvent("未配置账号（当前 ${ssid ?: "未知 WiFi"}）", notify = false)
-                // 没账号也别闲着：如果这个网络在"自动连接"名单里，先把网连上
-                tryAutoConnect(ssid, reason = "无账号兜底")
+                // 仅 WiFi 密码（无门户登录）或导入的网络：已保存过就不再提示“未配置账号”
+                if (WifiAccounts.findBySsid(this, ssid) != null) {
+                    setEvent("已连接 ${ssid ?: ""}".trim(), notify = false)
+                    tryAutoConnect(ssid, reason = "仅 WiFi 密码")
+                } else {
+                    setEvent("未配置账号（当前 ${ssid ?: "未知 WiFi"}）", notify = false)
+                    // 没账号也别闲着：如果这个网络在"自动连接"名单里，先把网连上
+                    tryAutoConnect(ssid, reason = "无账号兜底")
+                }
                 return
             }
 
@@ -342,6 +354,19 @@ class WifiAutoLoginService : Service() {
             }
         } finally {
             gate.unlock()
+        }
+    }
+
+    /** 把系统里连接过的 WiFi 备份进账号库（新网络连上时补一次，60 秒节流） */
+    private fun syncSystemAccounts(force: Boolean = false) {
+        val now = SystemClock.elapsedRealtime()
+        if (!force && now - lastSysSyncAt < SYS_SYNC_INTERVAL_MS) return
+        lastSysSyncAt = now
+        scope.launch {
+            runCatching {
+                val n = WifiAccounts.syncFromSystem(this@WifiAutoLoginService)
+                if (n > 0) WifiSuggester.sync(this@WifiAutoLoginService, force = true)
+            }.onFailure { Logs.w("accounts", "备份系统 WiFi 失败: ${it.message}") }
         }
     }
 
@@ -534,6 +559,9 @@ class WifiAutoLoginService : Service() {
 
         /** 主动连网的最小间隔（调短，WiFi 刚开/断网后尽快连上） */
         private const val CONNECT_INTERVAL_MS = 15_000L
+
+        /** 系统已保存 WiFi 备份的最小间隔 */
+        private const val SYS_SYNC_INTERVAL_MS = 60_000L
 
         /** 上次成功登录过的门户 SSID，供通配账号下次直接定位 */
         private const val KEY_LAST_PORTAL_SSID = "last_portal_ssid"
