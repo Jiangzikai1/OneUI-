@@ -351,8 +351,7 @@ class MainActivity : BaseActivity() {
                 android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
         val hint = TextView(this).apply {
-            text = "链路失败（Linphone / Voice SIP Agent / Shizuku 任一离线）时推送。\n" +
-                "机器人安全设置选「自定义关键词」填：轻盒；选「加签」则填上方密钥。"
+            text = "每小时整点推送一次当前状态；Linphone / Voice SIP Agent / Shizuku 任一掉线时立即推送。\n内容：当前电量、充电状态（旁路/充电中/未充电）、SIP 状态。\n机器人安全设置选「自定义关键词」填：SIP；选「加签」则填上方密钥。"
             textSize = 11.5f
             setTextColor(getColor(R.color.text_muted))
             setPadding(0, Ui.dp(this@MainActivity, 8f), 0, 0)
@@ -392,11 +391,15 @@ class MainActivity : BaseActivity() {
                     DingTalk.save(this, url, secret)
                     UiFeedback.toast("正在发送测试消息…")
                     Thread {
+                        val st = SipGuard.status
+                        val content = SipGuard.buildStatusMessage(
+                            applicationContext,
+                            st.linphone != false,
+                            st.vsa != false,
+                            st.shizuku != false
+                        )
                         val ok = runCatching {
-                            DingTalk.sendNow(
-                                applicationContext,
-                                DingTalk.message(listOf("钉钉机器人测试消息（${DingTalk.nowText()}）"))
-                            )
+                            DingTalk.sendNow(applicationContext, content)
                         }.getOrDefault(false)
                         ui.post {
                             UiFeedback.toast(if (ok) "测试消息已发送" else "发送失败，请检查网络、地址、关键词或加签")

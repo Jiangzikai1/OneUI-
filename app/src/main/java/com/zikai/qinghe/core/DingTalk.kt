@@ -5,9 +5,6 @@ import android.util.Base64
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
@@ -26,7 +23,6 @@ object DingTalk {
     private const val KEY_URL = "dingtalk_webhook"
     private const val KEY_SECRET = "dingtalk_secret"
     private const val KEY_PENDING = "dingtalk_pending"
-    private const val PREFIX = "OneUI轻盒"
     private val lock = Any()
 
     fun webhookUrl(ctx: Context): String {
@@ -52,11 +48,6 @@ object DingTalk {
         prefs.apply()
         Logs.i(TAG, if (url.isBlank()) "已清除钉钉机器人配置" else "已保存钉钉机器人配置")
     }
-
-    fun nowText(): String =
-        SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
-
-    fun message(lines: List<String>): String = "$PREFIX ${lines.joinToString("\n")}"
 
     /** 异步推送；失败时留一条挂起消息等下次自检补发。未配置则直接忽略。 */
     fun notifyAsync(ctx: Context, content: String) {
@@ -102,7 +93,10 @@ object DingTalk {
         }
         val secret = secret(ctx)
         val finalUrl = if (secret.isNotEmpty()) signUrl(url, secret) else url
-        val body = "{\"msgtype\":\"text\",\"text\":{\"content\":${jsonString(content)}}}"
+        // markdown 消息：标题固定「OneUI轻盒(机型)」并加粗显示（### 在钉钉里是加粗大标题）
+        val title = "OneUI轻盒(${android.os.Build.MODEL})"
+        val text = "### $title\n\n" + content.trim().replace("\n", "\n\n")
+        val body = "{\"msgtype\":\"markdown\",\"markdown\":{\"title\":${jsonString(title)},\"text\":${jsonString(text)}}}"
         val conn = (URL(finalUrl).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 8000
@@ -117,7 +111,7 @@ object DingTalk {
                 ?.bufferedReader()?.use { it.readText() }.orEmpty()
             val ok = code in 200..299 && Regex("\"errcode\"\\s*:\\s*0\\b").containsMatchIn(resp)
             if (ok) {
-                Logs.i(TAG, "钉钉推送成功")
+                Logs.i(TAG, "钉钉推送成功: ${content.replace("\n", " | ")}")
             } else {
                 Logs.w(TAG, "钉钉推送失败 HTTP $code ${resp.take(160).replace("\n", " ")}")
             }

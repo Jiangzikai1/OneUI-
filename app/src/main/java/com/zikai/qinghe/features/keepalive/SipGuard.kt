@@ -1,11 +1,16 @@
 package com.zikai.qinghe.features.keepalive
 
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
 import android.os.SystemClock
 import com.zikai.qinghe.core.DingTalk
 import com.zikai.qinghe.core.Logs
+import com.zikai.qinghe.core.NetWatch
 import com.zikai.qinghe.core.Prefs
 import com.zikai.qinghe.core.RootShell
+import com.zikai.qinghe.features.bypass.BypassChargeService
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
@@ -45,6 +50,8 @@ object SipGuard {
     private const val KEY_LP_ONLINE = "sip_online_linphone"
     private const val KEY_VSA_ONLINE = "sip_online_vsa"
     private const val KEY_SHZ_ONLINE = "sip_online_shizuku"
+    private const val KEY_LAST_HOURLY = "sip_last_hourly_push"
+    private val INCOMING_TYPES = setOf(1, 3, 5, 6)
 
     private val running = AtomicBoolean(false)
     private val lastActionAt = ConcurrentHashMap<String, Long>()
@@ -80,6 +87,48 @@ object SipGuard {
         ensureAsync(ctx)
     }
 
+    /**
+     * 钉钉推送内容（三行）：
+     *   当前电量：64%
+     *   状态：旁路 / 充电中 / 未充电
+     *   SIP：正常  或  linphone已断联、voice sip agent已断联、shizuku已断联
+     * 消息里始终含关键词 SIP，可直接用于钉钉机器人「自定义关键词」校验。
+     */
+    fun buildStatusMessage(
+        ctx: Context,
+        lpOnline: Boolean,
+        vsaOnline: Boolean,
+        shzOnline: Boolean
+    ): String {
+        val app = ctx.applicationContext
+        val sticky = runCatching {
+            app.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        }.getOrNull()
+        val bm = app.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+        val level = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+            ?.takeIf { it in 0..100 }
+            ?: run {
+                val lv = sticky?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+                val sc = sticky?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+                if (lv >= 0 && sc > 0) lv * 100 / sc else 0
+            }
+        val charging = sticky?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ==
+            BatteryManager.BATTERY_STATUS_CHARGING || (bm?.isCharging == true)
+        val bs = BypassChargeService.state
+        val bypassing = BypassChargeService.running && (bs.contains("直供") || bs.contains("旁路"))
+        val chargeState = when {
+            bypassing -> "旁路"
+            charging -> "充电中"
+            else -> "未充电"
+        }
+        val bad = ArrayList<String>(3)
+        if (!lpOnline) bad.add("linphone已断联")
+        if (!vsaOnline) bad.add("voice sip agent已断联")
+        if (!shzOnline) bad.add("shizuku已断联")
+        val sip = if (bad.isEmpty()) "正常" else bad.joinToString("、")
+        return "当前电量：$level%\n状态：$chargeState\nSIP：$sip"
+    }
+
     /** 与 KeepAlive 的 60 秒自检同节拍调用；无 root 时静默跳过 */
     fun ensureAsync(ctx: Context) {
         val now = SystemClock.elapsedRealtime()
@@ -99,6 +148,7 @@ object SipGuard {
     }
 
     private fun tick(ctx: Context) {
+        NetWatch.checkNow(ctx)
         if (!RootShell.isAvailable()) return
         val script = runCatching {
             ctx.assets.open("sip_probe.sh").bufferedReader().use { it.readText() }
@@ -212,6 +262,8 @@ object SipGuard {
             StatusLine(vsaInst, vsaOnline, vsaDetail),
             StatusLine(shzInst, shzOnline, "shizuku_server 未运行")
         )
+        maybeHourlyPush(ctx, !lpInst || lpOnline, !vsaInst || vsaOnline, !shzInst || shzOnline)
+        flushOutage(ctx, !lpInst || lpOnline, !vsaInst || vsaOnline, !shzInst || shzOnline)
         DingTalk.retryPendingAsync(ctx)
 
         // 1) Shizuku 服务被杀了 → 用它自己的 root 启动方式拉回来（VSA 依赖它）
@@ -298,25 +350,66 @@ object SipGuard {
         if (dirty) editor.apply()
         val failed = (prevLp && !lpNow) || (prevVsa && !vsaNow) || (prevShz && !shzNow)
         if (!failed) return
-        val lines = listOf(
-            "SIP 链路异常（${DingTalk.nowText()}）",
-            "Linphone：" + when {
-                !lp.installed -> "未安装"
-                lp.online -> "在线"
-                else -> "离线（${lp.detail}）"
-            },
-            "Voice SIP Agent：" + when {
-                !vsa.installed -> "未安装"
-                vsa.online -> "在线"
-                else -> "离线（${vsa.detail}）"
-            },
-            "Shizuku：" + when {
-                !shz.installed -> "未安装"
-                shz.online -> "在线"
-                else -> "离线（${shz.detail}）"
-            }
+        DingTalk.notifyAsync(ctx, buildStatusMessage(ctx, lpNow, vsaNow, shzNow))
+    }
+
+    /** 每小时整点后第一次自检时推送一次当前状态（正常也推；未配置钉钉则只记时间桶） */
+    private fun maybeHourlyPush(ctx: Context, lpOk: Boolean, vsaOk: Boolean, shzOk: Boolean) {
+        val bucket = java.text.SimpleDateFormat("yyyyMMddHH", java.util.Locale.US)
+            .format(java.util.Date())
+        val prefs = Prefs.of(ctx)
+        val last = prefs.getString(KEY_LAST_HOURLY, null)
+        if (last == bucket) return
+        prefs.edit().putString(KEY_LAST_HOURLY, bucket).apply()
+        // 首次运行没有历史记录时只初始化时间桶，避免一装好就立刻推一条
+        if (last == null || !DingTalk.isConfigured(ctx)) return
+        DingTalk.notifyAsync(ctx, buildStatusMessage(ctx, lpOk, vsaOk, shzOk))
+    }
+
+    /**
+     * 断网恢复后的第一次自检：推一条「断网时段 + 断网期间来电号码 + 当前状态」。
+     * 来电号码从系统通话记录（call_log/calls）里查，root 执行 content query，不需要申请 READ_CALL_LOG 权限。
+     */
+    private fun flushOutage(ctx: Context, lpOk: Boolean, vsaOk: Boolean, shzOk: Boolean) {
+        val span = NetWatch.pendingOutage(ctx) ?: return
+        NetWatch.clearPendingOutage(ctx)
+        if (!DingTalk.isConfigured(ctx)) return
+        val (start, end) = span
+        val calls = queryIncomingNumbers(start, end)
+        val dur = formatDuration(end - start)
+        val callText = if (calls.isEmpty()) "无" else calls.joinToString("、")
+        val outage = "断网时段：${NetWatch.fmt(start)} ~ ${NetWatch.fmt(end)}（$dur）\n" +
+            "断网期间来电：$callText"
+        val status = buildStatusMessage(ctx, lpOk, vsaOk, shzOk)
+        DingTalk.notifyAsync(ctx, "$outage\n$status")
+    }
+
+    private fun queryIncomingNumbers(start: Long, end: Long): List<String> {
+        val out = RootShell.exec(
+            "content query --uri content://call_log/calls --projection number:type:date " +
+                "--where \"date >= $start AND date <= $end\" --sort \"date ASC\"",
+            timeoutSec = 15
         )
-        DingTalk.notifyAsync(ctx, DingTalk.message(lines))
+        val seen = LinkedHashSet<String>()
+        Regex("number=([^,]+),\\s*type=(\\d+)").findAll(out).forEach { m ->
+            val num = m.groupValues[1].trim()
+            val type = m.groupValues[2].toIntOrNull() ?: 0
+            // 1 来电 / 3 未接 / 5 拒接 / 6 拦截 都算「来了电话」
+            if (type in INCOMING_TYPES && num.isNotEmpty() && num != "null") seen.add(num)
+        }
+        return seen.toList().take(20)
+    }
+
+    private fun formatDuration(ms: Long): String {
+        val s = (ms / 1000).coerceAtLeast(0)
+        val h = s / 3600
+        val m = (s % 3600) / 60
+        val sec = s % 60
+        return when {
+            h > 0 -> "${h}小时${m}分"
+            m > 0 -> "${m}分${sec}秒"
+            else -> "${sec}秒"
+        }
     }
 
     private fun allowAction(key: String): Boolean {
