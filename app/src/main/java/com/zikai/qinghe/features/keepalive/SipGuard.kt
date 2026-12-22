@@ -6,6 +6,7 @@ import android.content.IntentFilter
 import android.os.BatteryManager
 import android.os.SystemClock
 import com.zikai.qinghe.core.DingTalk
+import com.zikai.qinghe.core.FeatureManager
 import com.zikai.qinghe.core.Logs
 import com.zikai.qinghe.core.NetWatch
 import com.zikai.qinghe.core.Prefs
@@ -40,11 +41,14 @@ object SipGuard {
         val updatedAt: Long = 0L
     )
 
+    const val FEATURE_ID = "sip_keepalive"
     private const val TAG = "sip"
     private const val LP_PKG = "org.linphone"
     private const val VSA_PKG = "io.github.sparkcyf.voicesipagent"
     private const val SHZ_PKG = "moe.shizuku.privileged.api"
     private const val PROBE_PATH = "/data/local/tmp/qinghe_sip_probe.sh"
+    /** 保活开关标记文件：存在=开。root 看门狗与探针脚本靠它决定是否做白名单放行 / 进程拉起 */
+    private const val MARKER_PATH = "/data/local/tmp/qinghe_sip_keepalive.on"
     private const val MIN_INTERVAL_MS = 30_000L
     private const val ACTION_GAP_MS = 90_000L
     private const val KEY_LP_ONLINE = "sip_online_linphone"
@@ -85,6 +89,24 @@ object SipGuard {
     fun refreshNow(ctx: Context) {
         lastRunAt = 0L
         ensureAsync(ctx)
+    }
+
+    /** SIP 保活开关是否开启（主界面「SIP 应用保活」卡片，默认开） */
+    fun isKeepAliveEnabled(ctx: Context): Boolean =
+        FeatureManager.byId(FEATURE_ID)?.let { FeatureManager.isEnabled(it) } ?: true
+
+    /** 开关切换时调用：写入/删除给 root 看门狗与探针看的标记文件；开启时立刻刷新一次 */
+    fun setKeepAlive(ctx: Context, on: Boolean) {
+        val app = ctx.applicationContext
+        Thread {
+            runCatching {
+                if (RootShell.isAvailable()) {
+                    RootShell.exec(if (on) "touch $MARKER_PATH" else "rm -f $MARKER_PATH")
+                }
+            }.onFailure { Logs.w(TAG, "写 SIP 保活标记失败: ${it.message}") }
+            Logs.i(TAG, if (on) "SIP 保活开关：开启" else "SIP 保活开关：关闭")
+            if (on) refreshNow(app)
+        }.start()
     }
 
     /**
@@ -150,6 +172,7 @@ object SipGuard {
     private fun tick(ctx: Context) {
         NetWatch.checkNow(ctx)
         if (!RootShell.isAvailable()) return
+        val enabled = isKeepAliveEnabled(ctx)
         val script = runCatching {
             ctx.assets.open("sip_probe.sh").bufferedReader().use { it.readText() }
         }.getOrElse {
@@ -157,7 +180,8 @@ object SipGuard {
             return
         }
         val out = RootShell.exec(
-            "cat > $PROBE_PATH <<'QZPROBE'\n$script\nQZPROBE\nsh $PROBE_PATH",
+            (if (enabled) "touch $MARKER_PATH" else "rm -f $MARKER_PATH") + "\n" +
+                "cat > $PROBE_PATH <<'QZPROBE'\n$script\nQZPROBE\nsh $PROBE_PATH",
             timeoutSec = 25
         )
         if (out.isBlank()) {
@@ -256,6 +280,10 @@ object SipGuard {
         )
         status = st
         listeners.forEach { runCatching { it(st) } }
+        if (!enabled) {
+            // 保活开关关闭：只更新主界面小绿点，不拉起/重绑、不放行白名单、不推钉钉
+            return
+        }
         updateAlerts(
             ctx,
             StatusLine(lpInst, lpOnline, lpDetail),

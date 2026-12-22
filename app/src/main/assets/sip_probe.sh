@@ -4,16 +4,20 @@
 LP=org.linphone
 VSA=io.github.sparkcyf.voicesipagent
 SHZ=moe.shizuku.privileged.api
+# 保活开关标记：存在才对两个 SIP 应用做后台放行；关闭时只读取状态
+KA=/data/local/tmp/qinghe_sip_keepalive.on
 
 if [ "$(pidof shizuku_server 2>/dev/null)" != "" ]; then echo "QZ_SHZ_RUN=1"; else echo "QZ_SHZ_RUN=0"; fi
 if pm path $SHZ >/dev/null 2>&1; then echo "QZ_SHZ_INST=1"; else echo "QZ_SHZ_INST=0"; fi
 
 if pm path $LP >/dev/null 2>&1; then
   echo "QZ_LP_INST=1"
-  cmd deviceidle whitelist +$LP >/dev/null 2>&1
-  cmd appops set $LP RUN_ANY_IN_BACKGROUND allow >/dev/null 2>&1
-  cmd appops set $LP RUN_IN_BACKGROUND allow >/dev/null 2>&1
-  am set-standby-bucket $LP active >/dev/null 2>&1
+  if [ -f "$KA" ]; then
+    cmd deviceidle whitelist +$LP >/dev/null 2>&1
+    cmd appops set $LP RUN_ANY_IN_BACKGROUND allow >/dev/null 2>&1
+    cmd appops set $LP RUN_IN_BACKGROUND allow >/dev/null 2>&1
+    am set-standby-bucket $LP active >/dev/null 2>&1
+  fi
   LPID=$(pidof $LP 2>/dev/null)
   echo "QZ_LP_PID=${LPID:-0}"
   if [ -n "$LPID" ]; then
@@ -30,10 +34,12 @@ fi
 
 if pm path $VSA >/dev/null 2>&1; then
   echo "QZ_VSA_INST=1"
-  cmd deviceidle whitelist +$VSA >/dev/null 2>&1
-  cmd appops set $VSA RUN_ANY_IN_BACKGROUND allow >/dev/null 2>&1
-  cmd appops set $VSA RUN_IN_BACKGROUND allow >/dev/null 2>&1
-  am set-standby-bucket $VSA active >/dev/null 2>&1
+  if [ -f "$KA" ]; then
+    cmd deviceidle whitelist +$VSA >/dev/null 2>&1
+    cmd appops set $VSA RUN_ANY_IN_BACKGROUND allow >/dev/null 2>&1
+    cmd appops set $VSA RUN_IN_BACKGROUND allow >/dev/null 2>&1
+    am set-standby-bucket $VSA active >/dev/null 2>&1
+  fi
   VPID=$(pidof $VSA 2>/dev/null)
   echo "QZ_VSA_PID=${VPID:-0}"
   if [ -n "$VPID" ]; then

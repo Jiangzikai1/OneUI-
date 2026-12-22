@@ -18,7 +18,7 @@
 | 跨设备通话路由（CMC） | 港版/国行混刷后本机 relay，让平板也能接打电话 | root |
 | Hey Google 热词（国行开启） | 逐项体检 + 绑定默认助手 | root + Zygisk 模块 |
 | 防呆锁定 | 长按功能卡片可「强制开启并锁定」/解除锁定；锁定后卡片显示「已锁定」、开关禁用置灰，重启 / 应用更新 / 进程被杀后保活自检自动恢复 | — |
-| SIP 三应用保活 | 每 60 秒自检 + root 看门狗每 20 秒兜底：同时守护本应用、Linphone、Voice SIP Agent 与 Shizuku；进程/前台服务掉线用 `monkey` 拉起，Shizuku 用 `libshizuku.so --apk` 拉回，VSA 未绑定 Shizuku 时拉到前台重绑 | root |
+| SIP 三应用保活 | 主界面「SIP 应用保活」总开关（一个开关同时管 Linphone 与 Voice SIP Agent，默认开启，可长按锁定）；每 60 秒自检 + root 看门狗每 20 秒兜底：同时守护本应用、Linphone、Voice SIP Agent 与 Shizuku；进程/前台服务掉线用 `monkey` 拉起，Shizuku 用 `libshizuku.so --apk` 拉回，VSA 未绑定 Shizuku 时拉到前台重绑；关闭后不再拉起/重绑/白名单放行/钉钉推送，状态点仍探测 | root |
 | SIP 在线状态 | 主界面三个小绿点：Linphone（已注册）、Voice SIP Agent（`takeover=on` 且 `sip=ready/up`）、Shizuku (root)（`shizuku_server` 运行）；在线绿、离线灰 | root |
 | 钉钉机器人推送 | 设置里填 Webhook（支持加签密钥、加密保存、测试发送）；markdown 加粗标题 `OneUI轻盒(机型)`，正文推送 `当前电量 / 状态（旁路·充电中·未充电）/ SIP（正常或断联项）`；链路离线立即推、每小时整点推、发送失败挂起并在后续自检补发 | 网络 |
 | 断网记录与来电补推 | 记录断网开始/结束时间，恢复后第一次自检推送「断网时段 + 断网期间来电号码（root 查系统通话记录：来电/未接/拒接/拦截）+ 当前状态」 | root + 网络 |
@@ -58,7 +58,7 @@ gradle assembleDebug --offline      # 本仓库未提交 gradlew，直接使用�
 推一个 `v*` tag，GitHub Actions 会自动构建 APK 并挂到 Release 上：
 
 ```bash
-git tag v0.8.14 && git push origin main --tags
+git tag v0.8.15 && git push origin main --tags
 ```
 
 > **每次发版必须 commit + tag 一起推**：改完 `app/build.gradle.kts` 的 `versionName`/`versionCode` 并更新本文件版本记录后，
@@ -72,12 +72,13 @@ git tag v0.8.14 && git push origin main --tags
 
 ## 版本记录
 
-当前版本：**0.8.14**（versionCode 36）。`v0.4.3` 起有 Git 提交与发布日期；更早版本（0.1.0–0.4.2）来自仓库建立前的迭代，日期以「—」标注。
+当前版本：**0.8.15**（versionCode 37）。`v0.4.3` 起有 Git 提交与发布日期；更早版本（0.1.0–0.4.2）来自仓库建立前的迭代，日期以「—」标注。
 
 ### 0.8.x（旁路充电、无人值守与 SIP 保活 / 钉钉告警）
 
 | 版本 | 日期 | 变更 |
 |---|---|---|
+| 0.8.15 | 2026-12-22 | 新增「SIP 应用保活」总开关：Linphone 与 Voice SIP Agent 共用一个开关（默认开启，支持长按防呆锁定）；关闭后 SipGuard 不再拉起/重绑/放行白名单/推钉钉，root 看门狗 `QZ_WATCHDOG_V3` 也跳过 SIP 进程检查；主界面三个状态小绿点仍继续探测 |
 | 0.8.14 | 2026-12-22 | 钉钉推送改 markdown 加粗标题 `OneUI轻盒(机型)`；正文三行：`当前电量：xx%` / `状态：旁路\|充电中\|未充电` / `SIP：正常` 或异常列表（`linphone已断联`、`voice sip agent已断联`、`shizuku已断联`，顿号分隔）；新增每小时整点推送一次；新增断网监测：记录断网起止，恢复后首次自检推送断网时段 + 期间来电号码（root 查通话记录）+ 当前状态；关键词 SIP 始终包含 |
 | 0.8.13 | 2026-12-22 | 主界面新增 SIP 在线状态条（Linphone / Voice SIP Agent / Shizuku (root) 三个小绿点）；设置新增钉钉机器人 Webhook（加签密钥、测试发送、加密保存），链路离线自动推送、发送失败后续自检补发；移除设置里的「隐藏后台通知」入口 |
 | 0.8.12 | 2026-12-22 | 第三方 SIP 应用保活：`SipGuard` 每 60 秒检查 Linphone / Voice SIP Agent / Shizuku，加 doze 白名单与后台放行；掉线用 `monkey` 拉起，Shizuku 用 `libshizuku.so --apk` 拉回，VSA 未绑定 Shizuku 时拉到前台重绑；看门狗升级 `QZ_WATCHDOG_V2` 每 20 秒兜底；不改第三方配置与 takeover |
@@ -146,6 +147,6 @@ git tag v0.8.14 && git push origin main --tags
 - **Hey Google**：灭屏唤醒必须 Zygisk 模块（固件指纹 / ART 哈希 / Google split 都要对），APK 侧只能做绑定
 - **前台服务通知**：Android 强制要求，无法由 App 移除；每个功能已配独立小图标，可在系统通知设置里关掉「后台运行」频道彻底隐藏（功能不受影响）
 - **扬声器调音**：曲线是按 S24 Ultra 双扬特性推算的，不是实测频响；不同机器请用滑杆微调
-- **SIP 保活**：需要 root；Voice SIP Agent 依赖 Shizuku（root 模式下开启 `start_on_boot` 后开机自启），看门狗仅拉起/重绑，不修改第三方应用的配置、数据与 `takeover` 开关
+- **SIP 保活**：需要 root；Voice SIP Agent 依赖 Shizuku（root 模式下开启 `start_on_boot` 后开机自启），看门狗仅拉起/重绑，不修改第三方应用的配置、数据与 `takeover` 开关；主界面「SIP 应用保活」开关默认开启，关闭后不再守护、也不再推 SIP 告警/整点/断网消息（状态点仍会显示）
 - **钉钉推送**：需要手机能访问外网；断网期间发送失败的告警会挂起并在后续自检补发；消息始终包含关键词 `SIP`（也可用加签密钥）
 - **断网期间来电**：号码来自系统通话记录（`call_log/calls`，经 root 查询）；若系统未落记录或号码被拦截不落库，则无法列出

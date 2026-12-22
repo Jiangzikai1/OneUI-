@@ -34,6 +34,9 @@ interface Feature {
     /** 是否有"后台常驻"语义；纯工具型功能返回 false，UI 不显示开关 */
     val hasToggle: Boolean get() = true
 
+    /** 首次安装（Prefs 里没有该功能开关记录）时的默认开关状态 */
+    val defaultEnabled: Boolean get() = false
+
     /**
      * 打开后是否真的需要在后台常驻（服务/监听）。
      *

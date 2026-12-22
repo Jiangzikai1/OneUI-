@@ -180,14 +180,15 @@ object KeepAlive {
 
     private fun scriptText(): String = """
 #!/system/bin/sh
-# QZ_WATCHDOG_V2 OneUI 轻盒 无人值守看门狗（本应用 + Linphone + Voice SIP Agent + Shizuku；App 卸载后自动退出）
+# QZ_WATCHDOG_V3 OneUI 轻盒 无人值守看门狗（本应用 + SIP 保活开关开启时：Linphone + Voice SIP Agent + Shizuku；App 卸载后自动退出）
 PKG=com.zikai.qinghe
 LP=org.linphone
 VSA=io.github.sparkcyf.voicesipagent
 SHZ=moe.shizuku.privileged.api
+SIP_ON=/data/local/tmp/qinghe_sip_keepalive.on
 while [ "${'$'}(getprop sys.boot_completed)" != "1" ]; do sleep 5; done
 sleep 8
-CNT=${'$'}(ps -A -o ARGS 2>/dev/null | grep -cE '^(busybox )?sh /data/adb/service.d/qinghe_keepalive\.sh QZ_WATCHDOG_V2${'$'}')
+CNT=${'$'}(ps -A -o ARGS 2>/dev/null | grep -cE '^(busybox )?sh /data/adb/service.d/qinghe_keepalive\.sh QZ_WATCHDOG_V3${'$'}')
 if [ "${'$'}CNT" -gt 1 ]; then exit 0; fi
 HAS_LP=0; pm path ${'$'}LP >/dev/null 2>&1 && HAS_LP=1
 HAS_VSA=0; pm path ${'$'}VSA >/dev/null 2>&1 && HAS_VSA=1
@@ -204,16 +205,18 @@ while true; do
       am start-foreground-service -n ${'$'}PKG/.features.keepalive.KeepAliveService >/dev/null 2>&1
     fi
   fi
-  if [ "${'$'}HAS_SHZ" = 1 ] && [ -z "${'$'}(pidof shizuku_server)" ]; then
-    SLIB=${'$'}(ls /data/app/*/${'$'}SHZ-*/lib/arm64/libshizuku.so 2>/dev/null | head -n 1)
-    SAPK=${'$'}(pm path ${'$'}SHZ 2>/dev/null | head -n 1 | cut -d: -f2)
-    if [ -n "${'$'}SLIB" ] && [ -n "${'$'}SAPK" ]; then "${'$'}SLIB" --apk="${'$'}SAPK" >/dev/null 2>&1 & fi
-  fi
-  if [ "${'$'}HAS_LP" = 1 ] && [ -z "${'$'}(pidof ${'$'}LP)" ]; then
-    monkey -p ${'$'}LP -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
-  fi
-  if [ "${'$'}HAS_VSA" = 1 ] && [ -z "${'$'}(pidof ${'$'}VSA)" ]; then
-    monkey -p ${'$'}VSA -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+  if [ -f "${'$'}SIP_ON" ]; then
+    if [ "${'$'}HAS_SHZ" = 1 ] && [ -z "${'$'}(pidof shizuku_server)" ]; then
+      SLIB=${'$'}(ls /data/app/*/${'$'}SHZ-*/lib/arm64/libshizuku.so 2>/dev/null | head -n 1)
+      SAPK=${'$'}(pm path ${'$'}SHZ 2>/dev/null | head -n 1 | cut -d: -f2)
+      if [ -n "${'$'}SLIB" ] && [ -n "${'$'}SAPK" ]; then "${'$'}SLIB" --apk="${'$'}SAPK" >/dev/null 2>&1 & fi
+    fi
+    if [ "${'$'}HAS_LP" = 1 ] && [ -z "${'$'}(pidof ${'$'}LP)" ]; then
+      monkey -p ${'$'}LP -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+    fi
+    if [ "${'$'}HAS_VSA" = 1 ] && [ -z "${'$'}(pidof ${'$'}VSA)" ]; then
+      monkey -p ${'$'}VSA -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+    fi
   fi
   sleep 20
 done &
@@ -226,10 +229,10 @@ done &
         val out = RootShell.exec(
             "mkdir -p /data/adb/service.d; " +
                 "cp \"${cache.absolutePath}\" $WATCHDOG_PATH; chmod 755 $WATCHDOG_PATH; chown 0:0 $WATCHDOG_PATH; " +
-                "if ! ps -A -o ARGS 2>/dev/null | grep -qE '^sh /data/adb/service\\.d/qinghe_keepalive\\.sh QZ_WATCHDOG_V2${'$'}'; then " +
+                "if ! ps -A -o ARGS 2>/dev/null | grep -qE '^sh /data/adb/service\\.d/qinghe_keepalive\\.sh QZ_WATCHDOG_V3${'$'}'; then " +
                 "for p in \$(ps -A -o PID,ARGS | awk '\$2==\"sh\" && \$3==\"/data/adb/service.d/qinghe_keepalive.sh\"{print \$1} \$2==\"busybox\" && \$3==\"sh\" && \$4==\"/data/adb/service.d/qinghe_keepalive.sh\"{print \$1}'); do kill \$p 2>/dev/null; done; " +
                 "sleep 1; " +
-                "(setsid sh $WATCHDOG_PATH QZ_WATCHDOG_V2 >/dev/null 2>&1 < /dev/null &); " +
+                "(setsid sh $WATCHDOG_PATH QZ_WATCHDOG_V3 >/dev/null 2>&1 < /dev/null &); " +
                 "fi; " +
                 "echo watchdog-ok"
         )

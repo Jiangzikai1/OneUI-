@@ -5,6 +5,7 @@ import com.zikai.qinghe.features.bypass.BypassChargeFeature
 import com.zikai.qinghe.features.eq.SpeakerEqFeature
 import com.zikai.qinghe.features.cmc.CmcRouteFeature
 import com.zikai.qinghe.features.hotword.HotwordFeature
+import com.zikai.qinghe.features.keepalive.SipKeepAliveFeature
 import com.zikai.qinghe.features.wifi.WifiAutoLoginFeature
 
 /**
@@ -30,6 +31,7 @@ object FeatureManager {
         // 蓝牙联动（拉起/停掉 HXaudio）已被"扬声器均衡"取代：调音现在自己做，
         // 不再需要外部进程配合；相关代码留在 features/btlink 下未注册，随时可恢复。
         register(SpeakerEqFeature())
+        register(SipKeepAliveFeature())
         register(HotwordFeature())
     }
 
@@ -43,7 +45,7 @@ object FeatureManager {
     fun byId(id: String): Feature? = features[id]
 
     fun isEnabled(f: Feature): Boolean =
-        Prefs.of(ctx.app).getBoolean("feature_enabled_${f.id}", false)
+        Prefs.of(ctx.app).getBoolean("feature_enabled_${f.id}", f.defaultEnabled)
 
     /** 防呆锁定：锁定的功能始终强制开启，不可通过开关关闭 */
     fun isLocked(f: Feature): Boolean =
