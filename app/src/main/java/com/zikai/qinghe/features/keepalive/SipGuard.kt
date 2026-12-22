@@ -2,9 +2,12 @@ package com.zikai.qinghe.features.keepalive
 
 import android.content.Context
 import android.os.SystemClock
+import com.zikai.qinghe.core.DingTalk
 import com.zikai.qinghe.core.Logs
+import com.zikai.qinghe.core.Prefs
 import com.zikai.qinghe.core.RootShell
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -23,6 +26,15 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object SipGuard {
 
+    /** 主界面小绿点用的在线状态：true=在线，false=离线，null=尚未探测 */
+    data class SipStatus(
+        val shizuku: Boolean? = null,
+        val linphone: Boolean? = null,
+        val vsa: Boolean? = null,
+        val summary: String = "",
+        val updatedAt: Long = 0L
+    )
+
     private const val TAG = "sip"
     private const val LP_PKG = "org.linphone"
     private const val VSA_PKG = "io.github.sparkcyf.voicesipagent"
@@ -30,9 +42,17 @@ object SipGuard {
     private const val PROBE_PATH = "/data/local/tmp/qinghe_sip_probe.sh"
     private const val MIN_INTERVAL_MS = 30_000L
     private const val ACTION_GAP_MS = 90_000L
+    private const val KEY_LP_ONLINE = "sip_online_linphone"
+    private const val KEY_VSA_ONLINE = "sip_online_vsa"
+    private const val KEY_SHZ_ONLINE = "sip_online_shizuku"
 
     private val running = AtomicBoolean(false)
     private val lastActionAt = ConcurrentHashMap<String, Long>()
+    private val listeners = CopyOnWriteArrayList<(SipStatus) -> Unit>()
+
+    @Volatile
+    var status: SipStatus = SipStatus()
+        private set
 
     @Volatile
     private var lastRunAt = 0L
@@ -45,6 +65,20 @@ object SipGuard {
 
     @Volatile
     private var vsaNoReply = 0
+
+    fun addListener(l: (SipStatus) -> Unit) {
+        if (!listeners.contains(l)) listeners.add(l)
+    }
+
+    fun removeListener(l: (SipStatus) -> Unit) {
+        listeners.remove(l)
+    }
+
+    /** 主界面回到前台时调用：立刻刷新一次（绕过节流；本轮若正在跑就等它通知） */
+    fun refreshNow(ctx: Context) {
+        lastRunAt = 0L
+        ensureAsync(ctx)
+    }
 
     /** 与 KeepAlive 的 60 秒自检同节拍调用；无 root 时静默跳过 */
     fun ensureAsync(ctx: Context) {
@@ -141,6 +175,45 @@ object SipGuard {
             Logs.i(TAG, "状态 $summary")
         }
 
+        val lpOnline = lpInst && lpPid != 0 && lpSvc &&
+            (lpState == "LinphoneRegistrationOk" || lpState == "LinphoneRegistrationRefreshing")
+        val vsaOnline = vsaInst && vsaPid != 0 && vsaSvc && vsaTakeover == "on" &&
+            (vsaSip == "ready" || vsaSip == "up")
+        val shzOnline = shzInst && shzRun
+        val lpDetail = when {
+            lpPid == 0 -> "进程不在"
+            !lpSvc -> "前台服务缺失"
+            lpState == null -> "状态未知"
+            else -> prettyState(lpState) ?: lpState
+        }
+        val vsaDetail = when {
+            vsaPid == 0 -> "进程不在"
+            vsaRaw.isBlank() -> "控制器无响应"
+            else -> {
+                val sipPart = vsaRaw.substringAfter(" sip=", "").substringBefore(" stack=", "")
+                    .ifBlank { vsaSip ?: "-" }
+                "sip=$sipPart takeover=${vsaTakeover ?: "-"} shizuku=${vsaShz ?: "-"}"
+            }
+        }
+
+        // 小绿点状态 + 状态变化时推送钉钉（离线才推，恢复不推；同一状态不重复刷屏）
+        val st = SipStatus(
+            shizuku = if (shzInst) shzOnline else false,
+            linphone = if (lpInst) lpOnline else false,
+            vsa = if (vsaInst) vsaOnline else false,
+            summary = summary,
+            updatedAt = System.currentTimeMillis()
+        )
+        status = st
+        listeners.forEach { runCatching { it(st) } }
+        updateAlerts(
+            ctx,
+            StatusLine(lpInst, lpOnline, lpDetail),
+            StatusLine(vsaInst, vsaOnline, vsaDetail),
+            StatusLine(shzInst, shzOnline, "shizuku_server 未运行")
+        )
+        DingTalk.retryPendingAsync(ctx)
+
         // 1) Shizuku 服务被杀了 → 用它自己的 root 启动方式拉回来（VSA 依赖它）
         if (shzInst && !shzRun && allowAction("shizuku")) {
             val r = RootShell.exec(
@@ -201,6 +274,49 @@ object SipGuard {
                 }
             }
         }
+    }
+
+    private data class StatusLine(val installed: Boolean, val online: Boolean, val detail: String)
+
+    /**
+     * 钉钉告警：只在该服务从「上次在线/未知」变成「离线」时推一次；已离线不重复推，恢复后再次掉线才会再推。
+     * 上次状态持久化在 Prefs 里，进程重启也不会重复推送。
+     */
+    private fun updateAlerts(ctx: Context, lp: StatusLine, vsa: StatusLine, shz: StatusLine) {
+        val prefs = Prefs.of(ctx)
+        val prevLp = prefs.getBoolean(KEY_LP_ONLINE, true)
+        val prevVsa = prefs.getBoolean(KEY_VSA_ONLINE, true)
+        val prevShz = prefs.getBoolean(KEY_SHZ_ONLINE, true)
+        val lpNow = !lp.installed || lp.online
+        val vsaNow = !vsa.installed || vsa.online
+        val shzNow = !shz.installed || shz.online
+        val editor = prefs.edit()
+        var dirty = false
+        if (lpNow != prevLp) { editor.putBoolean(KEY_LP_ONLINE, lpNow); dirty = true }
+        if (vsaNow != prevVsa) { editor.putBoolean(KEY_VSA_ONLINE, vsaNow); dirty = true }
+        if (shzNow != prevShz) { editor.putBoolean(KEY_SHZ_ONLINE, shzNow); dirty = true }
+        if (dirty) editor.apply()
+        val failed = (prevLp && !lpNow) || (prevVsa && !vsaNow) || (prevShz && !shzNow)
+        if (!failed) return
+        val lines = listOf(
+            "SIP 链路异常（${DingTalk.nowText()}）",
+            "Linphone：" + when {
+                !lp.installed -> "未安装"
+                lp.online -> "在线"
+                else -> "离线（${lp.detail}）"
+            },
+            "Voice SIP Agent：" + when {
+                !vsa.installed -> "未安装"
+                vsa.online -> "在线"
+                else -> "离线（${vsa.detail}）"
+            },
+            "Shizuku：" + when {
+                !shz.installed -> "未安装"
+                shz.online -> "在线"
+                else -> "离线（${shz.detail}）"
+            }
+        )
+        DingTalk.notifyAsync(ctx, DingTalk.message(lines))
     }
 
     private fun allowAction(key: String): Boolean {

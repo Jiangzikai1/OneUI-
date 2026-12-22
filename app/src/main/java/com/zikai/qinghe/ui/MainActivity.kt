@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
@@ -12,20 +13,22 @@ import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
 import android.view.View
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.zikai.qinghe.R
+import com.zikai.qinghe.core.DingTalk
 import com.zikai.qinghe.core.Feature
 import com.zikai.qinghe.core.FeatureManager
 import com.zikai.qinghe.core.LspState
 import com.zikai.qinghe.core.RootShell
 import com.zikai.qinghe.core.UiFeedback
-import com.zikai.qinghe.features.wifi.NetUtil
-import com.zikai.qinghe.features.wifi.NotificationHelper
 import com.zikai.qinghe.features.keepalive.KeepAlive
+import com.zikai.qinghe.features.keepalive.SipGuard
+import com.zikai.qinghe.features.wifi.NetUtil
 import com.zikai.qinghe.features.wifi.WifiAutoLoginService
 
 /**
@@ -43,6 +46,17 @@ class MainActivity : BaseActivity() {
     private lateinit var tvVersion: TextView
     private lateinit var listFeatures: LinearLayout
     private val ui = Handler(Looper.getMainLooper())
+
+    private lateinit var dotLinphone: View
+    private lateinit var dotVsa: View
+    private lateinit var dotShizuku: View
+    private lateinit var lbLinphone: TextView
+    private lateinit var lbVsa: TextView
+    private lateinit var lbShizuku: TextView
+
+    private val sipListener: (SipGuard.SipStatus) -> Unit = { st ->
+        ui.post { if (!isFinishing) applySipStatus(st) }
+    }
 
     /** 每张卡的副标题（运行态显示实时状态），刷新时只改文字不重建 */
     private val liveSubs = HashMap<String, TextView>()
@@ -74,11 +88,15 @@ class MainActivity : BaseActivity() {
         super.onResume()
         UiFeedback.onResume()
         renderFeatures()
+        SipGuard.addListener(sipListener)
+        applySipStatus(SipGuard.status)
+        SipGuard.refreshNow(applicationContext)
         ui.removeCallbacks(refreshTask)
         ui.post(refreshTask)
     }
 
     override fun onPause() {
+        SipGuard.removeListener(sipListener)
         UiFeedback.onPause()
         ui.removeCallbacks(refreshTask)
         super.onPause()
@@ -137,7 +155,13 @@ class MainActivity : BaseActivity() {
         titles.addView(badgeRow)
         content.addView(titles)
 
-        content.addView(Ui.spacer(this, 104f))
+        content.addView(
+            sipStatusCard(),
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = Ui.dp(this@MainActivity, 20f) }
+        )
+        content.addView(Ui.spacer(this, 56f))
 
         listFeatures = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         content.addView(listFeatures)
@@ -158,6 +182,78 @@ class MainActivity : BaseActivity() {
             isVerticalScrollBarEnabled = false
             addView(Ui.wrapColumn(this@MainActivity, content))
         }
+    }
+
+    // ---------------- SIP 在线状态（小绿点） ----------------
+
+    private fun sipStatusCard(): LinearLayout {
+        val card = Ui.card(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(
+                Ui.dp(this@MainActivity, 8f), Ui.dp(this@MainActivity, 12f),
+                Ui.dp(this@MainActivity, 8f), Ui.dp(this@MainActivity, 12f)
+            )
+        }
+        card.addView(
+            sipItem("Linphone", { dotLinphone = it }, { lbLinphone = it }),
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        card.addView(
+            sipItem("Voice SIP Agent", { dotVsa = it }, { lbVsa = it }),
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        card.addView(
+            sipItem("Shizuku (root)", { dotShizuku = it }, { lbShizuku = it }),
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        return card
+    }
+
+    private fun sipItem(
+        label: String,
+        onDot: (View) -> Unit,
+        onLabel: (TextView) -> Unit
+    ): LinearLayout {
+        val cell = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        val dot = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(getColor(R.color.text_faint))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                Ui.dp(this@MainActivity, 7f), Ui.dp(this@MainActivity, 7f)
+            ).apply { marginEnd = Ui.dp(this@MainActivity, 5f) }
+        }
+        val text = Ui.title(this, label, 11.5f).apply {
+            setTextColor(getColor(R.color.text_muted))
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+            maxLines = 1
+        }
+        cell.addView(dot)
+        cell.addView(text)
+        onDot(dot)
+        onLabel(text)
+        return cell
+    }
+
+    private fun applySipStatus(st: SipGuard.SipStatus) {
+        if (!::dotLinphone.isInitialized) return
+        paintSipDot(dotLinphone, lbLinphone, st.linphone)
+        paintSipDot(dotVsa, lbVsa, st.vsa)
+        paintSipDot(dotShizuku, lbShizuku, st.shizuku)
+    }
+
+    /** 在线=绿点，离线/未探测=灰点 */
+    private fun paintSipDot(dot: View, label: TextView, online: Boolean?) {
+        val on = online == true
+        (dot.background as? GradientDrawable)?.setColor(
+            getColor(if (on) R.color.online else R.color.text_faint)
+        )
+        label.setTextColor(getColor(if (on) R.color.text_secondary else R.color.text_muted))
     }
 
     private fun otherCard(): LinearLayout {
@@ -183,7 +279,7 @@ class MainActivity : BaseActivity() {
         texts.setPadding(Ui.dp(this, 14f), 0, 0, 0)
         texts.addView(Ui.title(this, "设置", 17f))
 
-        val status = Ui.title(this, "Root 诊断 · 运行日志 · 后台通知", 12.5f)
+        val status = Ui.title(this, "Root 诊断 · 运行日志 · 钉钉推送", 12.5f)
         status.setTextColor(getColor(R.color.text_muted))
         status.typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
         status.setPadding(0, Ui.dp(this, 4f), 0, 0)
@@ -203,13 +299,14 @@ class MainActivity : BaseActivity() {
     private fun showOtherSheet() {
         val mode = com.zikai.qinghe.core.AppTheme.mode(this)
         val keepStatus = KeepAlive.statusText(this)
+        val dingSet = DingTalk.isConfigured(this)
         val items = arrayOf(
             "值守状态：$keepStatus",
             "外观：" + com.zikai.qinghe.core.AppTheme.label(mode) + "（点击切换）",
             "GitHub 项目页面：github.com/Jiangzikai1/OneUI-",
+            "钉钉机器人：" + (if (dingSet) "已配置（点击修改）" else "未配置（点击设置）"),
             "Root 诊断",
-            "运行日志",
-            "隐藏后台通知"
+            "运行日志"
         )
         AlertDialog.Builder(this)
             .setItems(items) { _, which ->
@@ -222,14 +319,92 @@ class MainActivity : BaseActivity() {
                         recreate()
                     }
                     2 -> openGithubDownload()
-                    3 -> diagnoseRoot()
-                    4 -> startActivity(Intent(this, LogActivity::class.java))
-                    5 -> runCatching {
-                        startActivity(NotificationHelper.channelSettings(this))
-                        UiFeedback.toast("把「后台运行」关掉即可，功能不受影响")
-                    }.onFailure { UiFeedback.toast("无法打开通知设置") }
+                    3 -> showDingTalkDialog()
+                    4 -> diagnoseRoot()
+                    5 -> startActivity(Intent(this, LogActivity::class.java))
                 }
             }
+            .show()
+    }
+
+    /** 钉钉机器人 Webhook 配置：地址 + 可选加签密钥，支持测试发送 */
+    private fun showDingTalkDialog() {
+        val pad = Ui.dp(this, 20f)
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, Ui.dp(this@MainActivity, 8f), pad, 0)
+        }
+        val etUrl = EditText(this).apply {
+            hint = "https://oapi.dingtalk.com/robot/send?access_token=..."
+            setText(DingTalk.webhookUrl(this@MainActivity))
+            textSize = 13.5f
+            setSingleLine(true)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_VARIATION_URI
+        }
+        val etSecret = EditText(this).apply {
+            hint = "加签密钥（可选，SEC 开头）"
+            setText(DingTalk.secret(this@MainActivity))
+            textSize = 13.5f
+            setSingleLine(true)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        val hint = TextView(this).apply {
+            text = "链路失败（Linphone / Voice SIP Agent / Shizuku 任一离线）时推送。\n" +
+                "机器人安全设置选「自定义关键词」填：轻盒；选「加签」则填上方密钥。"
+            textSize = 11.5f
+            setTextColor(getColor(R.color.text_muted))
+            setPadding(0, Ui.dp(this@MainActivity, 8f), 0, 0)
+        }
+        container.addView(
+            etUrl,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = Ui.dp(this@MainActivity, 4f) }
+        )
+        container.addView(
+            etSecret,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+        container.addView(hint)
+        AlertDialog.Builder(this)
+            .setTitle("钉钉机器人 Webhook")
+            .setView(container)
+            .setPositiveButton("保存") { _, _ ->
+                val url = etUrl.text.toString().trim()
+                val secret = etSecret.text.toString().trim()
+                if (url.isNotEmpty() && !url.startsWith("http")) {
+                    UiFeedback.toast("地址需以 http:// 或 https:// 开头")
+                } else {
+                    DingTalk.save(this, url, secret)
+                    UiFeedback.toast(if (url.isEmpty()) "已清除钉钉机器人配置" else "已保存钉钉机器人配置")
+                }
+            }
+            .setNeutralButton("测试发送") { _, _ ->
+                val url = etUrl.text.toString().trim()
+                val secret = etSecret.text.toString().trim()
+                if (!url.startsWith("http")) {
+                    UiFeedback.toast("请先填写 Webhook 地址")
+                } else {
+                    DingTalk.save(this, url, secret)
+                    UiFeedback.toast("正在发送测试消息…")
+                    Thread {
+                        val ok = runCatching {
+                            DingTalk.sendNow(
+                                applicationContext,
+                                DingTalk.message(listOf("钉钉机器人测试消息（${DingTalk.nowText()}）"))
+                            )
+                        }.getOrDefault(false)
+                        ui.post {
+                            UiFeedback.toast(if (ok) "测试消息已发送" else "发送失败，请检查网络、地址、关键词或加签")
+                        }
+                    }.start()
+                }
+            }
+            .setNegativeButton("取消", null)
             .show()
     }
 
