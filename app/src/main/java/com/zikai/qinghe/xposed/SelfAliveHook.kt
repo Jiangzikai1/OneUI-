@@ -29,10 +29,10 @@ class SelfAliveHook : HookFeature {
                     override fun afterHookedMethod(param: MethodHookParam) {
                         runCatching {
                             val app = param.thisObject as? Context ?: return@runCatching
-                            Prefs.of(app)
-                                .edit()
-                                .putLong(KEY_LAST_ALIVE, System.currentTimeMillis())
-                                .apply()
+                            // 写独立标记文件而不是走 Prefs：Hook 由 Xposed 的类加载器执行，
+                            // 与 App 自己的 Prefs 单例不是同一个实例，避免两个实例同时写设置文件
+                            val f = java.io.File(app.filesDir, "lsp_last_alive")
+                            f.writeText(System.currentTimeMillis().toString())
                             XposedBridge.log("QingHe: self alive")
                         }
                     }

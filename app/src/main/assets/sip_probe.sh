@@ -23,9 +23,8 @@ if pm path $LP >/dev/null 2>&1; then
   if [ -n "$LPID" ]; then
     echo "QZ_LP_SVC=$(dumpsys activity services $LP 2>/dev/null | grep -c CoreKeepAliveThirdPartyAccountsService)"
     # 经 /proc/1/root 读取：app 进程的 mount namespace 里看不到其它应用的数据目录
-    F=/proc/1/root/data/user/0/org.linphone/files/linphone2.log
-    F1=/proc/1/root/data/user/0/org.linphone/files/linphone1.log
-    if [ -f "$F1" ] && { [ ! -f "$F" ] || [ "$F1" -nt "$F" ]; }; then F=$F1; fi
+    # 取 linphone*.log 里最近修改的一个（Linphone 会在 linphone1/2.log 之间轮换）
+    F=$(ls -t /proc/1/root/data/user/0/org.linphone/files/linphone*.log 2>/dev/null | head -n 1)
     echo "QZ_LP_STATE=$(grep -a 'is moving from state' "$F" 2>/dev/null | tail -n 1)"
   fi
 else

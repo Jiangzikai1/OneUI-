@@ -130,6 +130,13 @@ object NetWatch {
         Prefs.of(ctx).edit().remove(KEY_OUT_START).remove(KEY_OUT_END).apply()
     }
 
+    /** 丢弃正在进行中的断网起点（SIP 保活关闭时调用：关闭期间不累计断网时段） @return 是否清掉了记录 */
+    fun dropOngoing(ctx: Context): Boolean {
+        if (!Prefs.of(ctx).contains(KEY_DOWN_SINCE)) return false
+        Prefs.of(ctx).edit().remove(KEY_DOWN_SINCE).apply()
+        return true
+    }
+
     fun fmt(ms: Long): String =
         SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date(ms))
 }

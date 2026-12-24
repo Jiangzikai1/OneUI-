@@ -59,6 +59,9 @@ class WifiAutoLoginService : Service() {
     /** 上次把系统已保存 WiFi 备份进账号库的时间 */
     private var lastSysSyncAt = 0L
 
+    /** 上次「已连上同名网络但未通过验证 → 用保存的 WiFi 密码重连」的时间 */
+    private var lastPskRetryAt = 0L
+
     @Volatile
     private var wifiNetwork: Network? = null
     private var attempts = 0
@@ -265,8 +268,20 @@ class WifiAutoLoginService : Service() {
             val account = WifiAccounts.match(this, ssid)
             if (account == null) {
                 // 仅 WiFi 密码（无门户登录）或导入的网络：已保存过就不再提示“未配置账号”
-                if (WifiAccounts.findBySsid(this, ssid) != null) {
+                val saved = WifiAccounts.findBySsid(this, ssid)
+                if (saved != null) {
                     setEvent("已连接 ${ssid ?: ""}".trim(), notify = false)
+                    // 同名 SSID 可能同时有「开放+门户」和「WPA2 密码」两种配置：若系统连到了
+                    // 未通过验证的开放热点，用保存的 WiFi 密码重新连一次（PSK 往往直接放行）
+                    if (saved.security != "open" && saved.password.isNotBlank()) {
+                        val netNow = wifiNetwork ?: NetUtil.wifiNetwork(cm)
+                        val ok = netNow != null && NetUtil.validated(cm, netNow)
+                        if (!ok && SystemClock.elapsedRealtime() - lastPskRetryAt > PSK_RETRY_INTERVAL_MS) {
+                            lastPskRetryAt = SystemClock.elapsedRealtime()
+                            Logs.i("wifi", "$ssid 已连接但未通过系统验证，用保存的 WiFi 密码重连")
+                            WifiConnector.connect(this, saved)
+                        }
+                    }
                     tryAutoConnect(ssid, reason = "仅 WiFi 密码")
                 } else {
                     setEvent("未配置账号（当前 ${ssid ?: "未知 WiFi"}）", notify = false)
@@ -562,6 +577,9 @@ class WifiAutoLoginService : Service() {
 
         /** 系统已保存 WiFi 备份的最小间隔 */
         private const val SYS_SYNC_INTERVAL_MS = 60_000L
+
+        /** 「同名网络未通过验证 → 用保存的 WiFi 密码重连」的最小间隔 */
+        private const val PSK_RETRY_INTERVAL_MS = 90_000L
 
         /** 上次成功登录过的门户 SSID，供通配账号下次直接定位 */
         private const val KEY_LAST_PORTAL_SSID = "last_portal_ssid"

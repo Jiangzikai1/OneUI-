@@ -14,8 +14,10 @@ import javax.crypto.spec.SecretKeySpec
  * 配置存在应用私有 Prefs（Webhook 与加签密钥都经 AndroidKeyStore 加密）：
  *  - dingtalk_webhook
  *  - dingtalk_secret（可选，安全设置选「加签」时填）
- * 消息为 text 类型，固定以「OneUI轻盒」开头（关键词安全设置可填「轻盒」）。
- * 发送失败（无网络 / HTTP 错误 / errcode≠0）会留一条挂起消息，之后由 SipGuard 的下一次自检重试补发。
+ * 消息为 markdown 类型：标题固定「OneUI轻盒(机型)」并加粗（### 标题），
+ * 正文为 当前电量 / 状态 / SIP 三行（安全设置关键词填「SIP」）。
+ * 发送失败（无网络 / HTTP 错误 / errcode≠0）会留一条挂起消息（记失败时间），之后由 SipGuard
+ * 的下一次自检重试补发；超过 30 分钟仍未发出去的挂起消息直接丢弃，避免网络恢复后补发过期告警。
  */
 object DingTalk {
 
@@ -23,6 +25,9 @@ object DingTalk {
     private const val KEY_URL = "dingtalk_webhook"
     private const val KEY_SECRET = "dingtalk_secret"
     private const val KEY_PENDING = "dingtalk_pending"
+    private const val KEY_PENDING_AT = "dingtalk_pending_at"
+    /** 挂起消息最长保留时间；超过就丢弃，避免补发很久以前的过期状态 */
+    private const val PENDING_TTL_MS = 30 * 60_000L
     private val lock = Any()
 
     fun webhookUrl(ctx: Context): String {
@@ -56,28 +61,43 @@ object DingTalk {
         Thread {
             synchronized(lock) {
                 val ok = runCatching { sendNow(app, content) }.getOrDefault(false)
-                val prefs = Prefs.of(app)
                 if (ok) {
-                    prefs.edit().remove(KEY_PENDING).apply()
+                    clearPending(app)
                 } else {
-                    // 告警内容本身是完整状态快照，只留最新一条即可
-                    prefs.edit().putString(KEY_PENDING, content).apply()
+                    // 告警内容本身是完整状态快照，只留最新一条即可；记下失败时间用于过期判断
+                    Prefs.of(app).edit()
+                        .putString(KEY_PENDING, content)
+                        .putLong(KEY_PENDING_AT, System.currentTimeMillis())
+                        .apply()
                 }
             }
         }.start()
     }
 
-    /** 补发上一次失败的挂起消息（每个 60 秒自检周期调用一次；仍失败就继续等） */
+    fun hasPending(ctx: Context): Boolean =
+        Prefs.of(ctx).getString(KEY_PENDING, "").orEmpty().isNotEmpty()
+
+    fun clearPending(ctx: Context) {
+        Prefs.of(ctx).edit().remove(KEY_PENDING).remove(KEY_PENDING_AT).apply()
+    }
+
+    /** 补发上一次失败的挂起消息（每个 60 秒自检周期调用一次；过期或仍失败就等下次/丢弃） */
     fun retryPendingAsync(ctx: Context) {
         val app = ctx.applicationContext
         if (!isConfigured(app)) return
         val pending = Prefs.of(app).getString(KEY_PENDING, "").orEmpty()
         if (pending.isEmpty()) return
+        val pendingAt = Prefs.of(app).getLong(KEY_PENDING_AT, 0L)
+        if (pendingAt > 0L && System.currentTimeMillis() - pendingAt > PENDING_TTL_MS) {
+            clearPending(app)
+            Logs.i(TAG, "挂起消息已超过 30 分钟，丢弃不再补发")
+            return
+        }
         Thread {
             synchronized(lock) {
                 val cur = Prefs.of(app).getString(KEY_PENDING, "").orEmpty()
                 if (cur.isNotEmpty() && runCatching { sendNow(app, cur) }.getOrDefault(false)) {
-                    Prefs.of(app).edit().remove(KEY_PENDING).apply()
+                    clearPending(app)
                     Logs.i(TAG, "挂起告警补发成功")
                 }
             }

@@ -7,7 +7,15 @@ object LspState {
 
     private const val KEY = "lsp_last_alive"
 
-    fun lastAlive(ctx: Context): Long = Prefs.of(ctx).getLong(KEY, 0L)
+    fun lastAlive(ctx: Context): Long {
+        val f = java.io.File(ctx.filesDir, "lsp_last_alive")
+        if (f.exists()) {
+            val t = runCatching { f.readText().trim().toLongOrNull() }.getOrNull()
+            if (t != null && t > 0L) return t
+        }
+        // 兼容旧版（写在 SharedPreferences 里的时间戳）
+        return Prefs.of(ctx).getLong(KEY, 0L)
+    }
 
     fun isActive(ctx: Context): Boolean {
         val t = lastAlive(ctx)

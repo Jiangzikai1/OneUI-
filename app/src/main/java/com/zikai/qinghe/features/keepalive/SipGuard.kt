@@ -60,7 +60,14 @@ object SipGuard {
     /** 断网恢复补推：断网信息推送后，每 3 分钟再推一次当前状态，共再推 2 次 */
     private const val FOLLOWUP_TIMES = 2
     private const val FOLLOWUP_GAP_MS = 3 * 60_000L
+    /** 补推迟到超过 15 分钟（应用被杀/关机等）就放弃，避免补推过期状态 */
+    private const val FOLLOWUP_MAX_LATE_MS = 15 * 60_000L
+    /** 进程启动后的冷静期：等 SIP 应用启动/重新注册完成再做离线告警与整点推送，避免重启瞬间误报断联 */
+    private const val STARTUP_GRACE_MS = 90_000L
     private val INCOMING_TYPES = setOf(1, 3, 5, 6)
+
+    /** 当前进程启动时刻（elapsedRealtime），用于启动冷静期判断 */
+    private val processStartAt = SystemClock.elapsedRealtime()
 
     private val running = AtomicBoolean(false)
     private val lastActionAt = ConcurrentHashMap<String, Long>()
@@ -286,7 +293,9 @@ object SipGuard {
         status = st
         listeners.forEach { runCatching { it(st) } }
         if (!enabled) {
-            // 保活开关关闭：只更新主界面小绿点，不拉起/重绑、不放行白名单、不推钉钉
+            // 保活开关关闭：只更新主界面小绿点，不拉起/重绑、不放行白名单、不推钉钉；
+            // 同时清掉未推送的断网/复查队列与挂起消息，避免重新打开时补推过期内容
+            clearQueuedState(ctx)
             return
         }
         updateAlerts(
@@ -369,6 +378,8 @@ object SipGuard {
      * 上次状态持久化在 Prefs 里，进程重启也不会重复推送。
      */
     private fun updateAlerts(ctx: Context, lp: StatusLine, vsa: StatusLine, shz: StatusLine) {
+        // 进程刚启动（开机/被杀重启/更新后）先等 SIP 应用启动并注册，避免把启动过程误报成断联
+        if (SystemClock.elapsedRealtime() - processStartAt < STARTUP_GRACE_MS) return
         val prefs = Prefs.of(ctx)
         val prevLp = prefs.getBoolean(KEY_LP_ONLINE, true)
         val prevVsa = prefs.getBoolean(KEY_VSA_ONLINE, true)
@@ -389,6 +400,8 @@ object SipGuard {
 
     /** 每小时整点后第一次自检时推送一次当前状态（正常也推；未配置钉钉则只记时间桶） */
     private fun maybeHourlyPush(ctx: Context, lpOk: Boolean, vsaOk: Boolean, shzOk: Boolean) {
+        // 启动冷静期内不推（也不占用当前小时桶），等状态稳定后由下一次自检补推
+        if (SystemClock.elapsedRealtime() - processStartAt < STARTUP_GRACE_MS) return
         val bucket = java.text.SimpleDateFormat("yyyyMMddHH", java.util.Locale.US)
             .format(java.util.Date())
         val prefs = Prefs.of(ctx)
@@ -434,6 +447,11 @@ object SipGuard {
         val next = prefs.getLong(KEY_FOLLOWUP_NEXT, 0L)
         val now = System.currentTimeMillis()
         if (now < next) return
+        if (now - next > FOLLOWUP_MAX_LATE_MS) {
+            prefs.edit().remove(KEY_FOLLOWUP_LEFT).remove(KEY_FOLLOWUP_NEXT).apply()
+            Logs.i(TAG, "断网恢复补推已过期（迟到 ${((now - next) / 1000)} 秒），放弃")
+            return
+        }
         DingTalk.notifyAsync(ctx, buildStatusMessage(ctx, lpOk, vsaOk, shzOk))
         val remain = left - 1
         if (remain <= 0) {
@@ -445,6 +463,26 @@ object SipGuard {
                 .apply()
         }
         Logs.i(TAG, "断网恢复补推状态（剩余 $remain 次）")
+    }
+
+    /** 保活关闭时清掉未推送的断网/复查队列与钉钉挂起消息，避免重新打开时补推过期内容 */
+    private fun clearQueuedState(ctx: Context) {
+        val prefs = Prefs.of(ctx)
+        var cleared = false
+        if (prefs.contains(KEY_FOLLOWUP_LEFT) || prefs.contains(KEY_FOLLOWUP_NEXT)) {
+            prefs.edit().remove(KEY_FOLLOWUP_LEFT).remove(KEY_FOLLOWUP_NEXT).apply()
+            cleared = true
+        }
+        if (NetWatch.pendingOutage(ctx) != null) {
+            NetWatch.clearPendingOutage(ctx)
+            cleared = true
+        }
+        if (NetWatch.dropOngoing(ctx)) cleared = true
+        if (DingTalk.hasPending(ctx)) {
+            DingTalk.clearPending(ctx)
+            cleared = true
+        }
+        if (cleared) Logs.i(TAG, "保活已关闭：清掉未推送的断网/复查/挂起消息")
     }
 
     private fun queryIncomingNumbers(start: Long, end: Long): List<String> {

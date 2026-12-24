@@ -21,10 +21,9 @@ object AppTheme {
     private const val KEY_LEGACY = "force_dark"
 
     /**
-     * attachBaseContext 阶段 `applicationContext` 还是 null，Prefs.of() 会 NPE
-     * （表现就是整页黑屏）。所以主题判断一律走这个直连 SharedPreferences 的入口。
+     * attachBaseContext 阶段 `applicationContext` 可能还是 null，Prefs.of() 直连 filesDir 文件。
      */
-    private fun raw(ctx: Context) = ctx.getSharedPreferences("qinghe", Context.MODE_PRIVATE)
+    private fun raw(ctx: Context) = Prefs.of(ctx)
 
     fun mode(ctx: Context): Int {
         val p = runCatching { raw(ctx) }.getOrElse { return MODE_DARK }

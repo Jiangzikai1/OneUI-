@@ -26,8 +26,10 @@
 ## 无人值守守卫（默认常驻，不可关闭）
 
 - 开机自启、进程/服务被杀拉起已开启功能；主界面不提供开关（已从功能卡片移除）
-- 多层兜底：`BOOT_COMPLETED`/更新/解锁广播 + 前台 `START_STICKY` 守护 + 每分钟 Alarm 自检 + 15 分钟 JobScheduler + root 下 `service.d` 看门狗 `QZ_WATCHDOG_V3`（每 20 秒兜底本应用；SIP 保活开关开启时同时兜底 Shizuku、Linphone、Voice SIP Agent 进程，带版本参数防重复）与 doze/standby/appops/精确闹钟放行
+- 多层兜底：`BOOT_COMPLETED`/更新/解锁广播 + 前台 `START_STICKY` 守护 + 每分钟 Alarm 自检 + 15 分钟 JobScheduler + root 下 `service.d` 看门狗 `QZ_WATCHDOG_V5`（每 20 秒兜底本应用；SIP 保活开关开启时同时兜底 Shizuku、Linphone、Voice SIP Agent 进程，带版本参数防重复，开机 service.d 实例与 App 拉起实例互斥）与 doze/standby/appops/精确闹钟放行
 - 看门狗脚本在升级时会自动替换旧实例；`KeepAlive` 自检同时刷新 SIP 状态、整点推送、断网补推与钉钉补发
+- **Magisk 守护崩溃自愈**：看门狗（已以 root 运行的常驻脚本）每 20 秒检查 `magiskd`；连续两轮（约 40 秒）不在时，若未在通话（`mCallState=2`）且距上次自愈 ≥30 分钟，则 `/system/bin/reboot` 重启手机恢复 root（启动后各组件自启）；KernelSU 等无 magisk 的机型自动跳过
+- **设置存储独立**：所有开关/账号/钉钉配置存 `files/qinghe_settings.dat`（原子写，`apply/commit` 都同步落盘）；旧版本升级首次运行自动从旧 SharedPreferences 迁移一次
 - **值守状态只在「设置」里查看**：主页点设置卡片，第一行即「值守状态：值守中 · 60 秒自检（· root看门狗在线）」，只读不可关
 - 设置弹窗项目：值守状态 / 外观 / GitHub 项目页面 / 钉钉机器人 / Root 诊断 / 运行日志（原「隐藏后台通知」入口已移除）
 - 实现：`features/keepalive/KeepAlive.kt`、`KeepAliveService`/`KeepAliveReceiver`/`KeepAliveJobService`、`SipGuard.kt` + `assets/sip_probe.sh`；`core/DingTalk.kt`、`core/NetWatch.kt`
@@ -58,7 +60,7 @@ gradle assembleDebug --offline      # 本仓库未提交 gradlew，直接使用�
 推一个 `v*` tag，GitHub Actions 会自动构建 APK 并挂到 Release 上：
 
 ```bash
-git tag v0.8.16 && git push origin main --tags
+git tag vX.Y.Z && git push origin main --tags
 ```
 
 > **每次发版必须 commit + tag 一起推**：改完 `app/build.gradle.kts` 的 `versionName`/`versionCode` 并更新本文件版本记录后，
@@ -72,7 +74,13 @@ git tag v0.8.16 && git push origin main --tags
 
 ## 版本记录
 
-当前版本：**0.8.16**（versionCode 38）。`v0.4.3` 起有 Git 提交与发布日期；更早版本（0.1.0–0.4.2）来自仓库建立前的迭代，日期以「—」标注。
+当前版本：**1.0.0**（versionCode 39，无人值守验收正式版）。`v0.4.3` 起有 Git 提交与发布日期；更早版本（0.1.0–0.4.2）来自仓库建立前的迭代，日期以「—」标注。
+
+### 1.0（无人值守验收正式版）
+
+| 版本 | 日期 | 变更 |
+|---|---|---|
+| 1.0.0 | 2026-12-24 | 全盘无人值守验收：①设置存储改为应用私有文件 `files/qinghe_settings.dat`（首次运行从旧 SharedPreferences 迁移一次），不再受 LSPosed 重定向影响——避免 Magisk/LSPosed 注入异常时同进程读到旧 prefs 导致开关/WiFi 账号/钉钉配置“丢失”；②Magisk 守护崩溃自愈：root 看门狗检测 `magiskd` 连续约 40 秒不在时，若未在通话且距上次自愈 ≥30 分钟则自动重启手机恢复 root；su 探测失败按 2→60 秒退避，不再狂刷失败的 su 进程；③启动后 90 秒冷静期（开机/重启/被杀重启时不把“SIP 正在启动”误报成断联，也不提前占用整点推送）；④关闭 SIP 保活时清掉未推送的断网/复查队列和钉钉挂起消息；钉钉挂起消息超过 30 分钟丢弃不补发，断网恢复补推迟到超过 15 分钟放弃；⑤Linphone 探针自动取最新 `linphone*.log`；⑥root 看门狗 `QZ_WATCHDOG_V5`（开机 service.d 实例与 App 拉起实例互斥，避免重复守护）；⑦WiFi 修复：同名 SSID 同时存在「开放+门户」与「WPA2 密码」配置时，若系统连到了未通过验证的开放热点，自动用保存的 WiFi 密码重连（PSK 通常可直接上网）。S21 实测：重启后无需操作自动恢复 app / root 看门狗 / Shizuku / Linphone / VSA 进程，断电场景由旁路充电保持电量区间 |
 
 ### 0.8.x（旁路充电、无人值守与 SIP 保活 / 钉钉告警）
 
@@ -142,6 +150,18 @@ git tag v0.8.16 && git push origin main --tags
 | 0.2.0 | — | 新增 CMC 通话路由、热词、蓝牙联动 |
 | 0.1.0 | — | WiFi 门户静默登录（root / LSP 双路径） |
 
+## 无人值守部署检查（v1.0 正式版）
+
+| 项目 | 要求 |
+|---|---|
+| 功能开关 | WiFi 自动登录、SIP 应用保活、全局旁路充电开启并长按锁定（锁定后重启/更新/被杀自检会强制恢复开启） |
+| 锁屏 | 不能设置 PIN / 图案 / 密码（保持「滑动」或「无锁屏」）；否则重启后数据分区需解锁才可用，应用与 SIP 都不会自启 |
+| Voice SIP Agent | 应用内 Gateway / 接管（takeover）保持打开且 Shizuku 已连接（`sip=ready takeover=on shizuku=CONNECTED`）；轻盒只拉起进程与重绑，不修改它的开关 |
+| Shizuku | root 模式启动，设置里「开机自启」开启（`shizuku_server` 以 root 运行） |
+| 电源 | 长期插电；旁路阈值按需设置（如 低 60% / 高 90%），断电时手机靠电池继续运行，来电后按阈值恢复充电/旁路 |
+| 钉钉机器人 | 已填 Webhook（安全设置关键词 `SIP` 或加签）；告警/整点/断网恢复都会推送 |
+| 验收项 | 重启后不操作手机，约 1 分钟内 WiFi 连上、轻盒守护/SIP 三进程自动起来并恢复注册；强杀轻盒或 SIP 应用会被看门狗/自检拉起；退出 SIP 保活开关时不再产生告警 |
+
 ## 已知限制
 
 - **LSPosed**：需要一次 root 生效的开机，让 Zygisk 起 `lspd`；否则管理器显示「LSPosed 未安装」
@@ -149,5 +169,6 @@ git tag v0.8.16 && git push origin main --tags
 - **前台服务通知**：Android 强制要求，无法由 App 移除；每个功能已配独立小图标，可在系统通知设置里关掉「后台运行」频道彻底隐藏（功能不受影响）
 - **扬声器调音**：曲线是按 S24 Ultra 双扬特性推算的，不是实测频响；不同机器请用滑杆微调
 - **SIP 保活**：需要 root；Voice SIP Agent 依赖 Shizuku（root 模式下开启 `start_on_boot` 后开机自启），看门狗仅拉起/重绑，不修改第三方应用的配置、数据与 `takeover` 开关；主界面「SIP 应用保活」开关默认开启，关闭后不再守护、也不再推 SIP 告警/整点/断网消息（状态点仍会显示）
-- **钉钉推送**：需要手机能访问外网；断网期间发送失败的告警会挂起并在后续自检补发；消息始终包含关键词 `SIP`（也可用加签密钥）
+- **钉钉推送**：需要手机能访问外网；断网期间发送失败的告警/整点消息会挂起并在后续自检补发，挂起超过 30 分钟直接丢弃，避免补发过期状态；消息始终包含关键词 `SIP`（也可用加签密钥）
 - **断网期间来电**：号码来自系统通话记录（`call_log/calls`，经 root 查询）；若系统未落记录或号码被拦截不落库，则无法列出
+- **重启自启前提**：锁屏不能设安全凭据（见上表）；若设置 PIN/图案/密码，重启后必须人工解锁一次，应用才能读取加密存储并启动 SIP 保活

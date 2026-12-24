@@ -25,8 +25,7 @@ object RootShell {
         "/data/adb/ksu/bin/su"
     )
 
-    /** 失败短缓存：root 刚恢复时最多 2 秒后重新探测；成功长缓存 */
-    private const val FAIL_TTL_MS = 2_000L
+    /** 失败缓存最长 60 秒（连续失败退避），成功缓存 120 秒（见 probe） */
     private const val OK_TTL_MS = 120_000L
 
     @Volatile
@@ -38,6 +37,14 @@ object RootShell {
     @Volatile
     private var suPath: String = "su"
 
+    /** 已确认可用的 su 路径；确认后失败重试只 spawn 这一个，避免刷一堆失败的 su 进程 */
+    @Volatile
+    private var knownPath: String? = null
+
+    /** 连续探测失败次数，用于指数退避（失败缓存 TTL） */
+    @Volatile
+    private var failStreak: Int = 0
+
     fun isAvailable(force: Boolean = false): Boolean = probe(force).ok
 
     @Synchronized
@@ -45,13 +52,24 @@ object RootShell {
         val now = SystemClock.elapsedRealtime()
         val c = cached
         if (!force && c != null) {
-            val ttl = if (c.ok) OK_TTL_MS else FAIL_TTL_MS
+            val ttl = if (c.ok) OK_TTL_MS else {
+                // 连续失败指数退避：2s → 4s → 8s → 16s → 32s → 60s 封顶
+                val shift = (failStreak - 1).coerceIn(0, 5)
+                minOf(60_000L, 2_000L shl shift)
+            }
             if (now - cachedAt < ttl) return c
         }
         val tried = ArrayList<String>()
         var hit: Probe? = null
         var hitPath: String? = null
-        for (path in CANDIDATES) {
+        val kp = knownPath
+        // 已确认过路径就只试它；连续失败 3 次以上再全量扫描（防 su 路径变更）
+        val paths = when {
+            kp == null -> CANDIDATES
+            failStreak < 3 -> listOf(kp)
+            else -> listOf(kp) + CANDIDATES.filter { it != kp }
+        }
+        for (path in paths) {
             val ok = runCatching {
                 val p = ProcessBuilder(path, "-c", "id").redirectErrorStream(true).start()
                 // 先 waitFor 再读输出：未授权时管理器弹窗阻塞也不会把探测线程永久卡死
@@ -83,7 +101,13 @@ object RootShell {
                 append("permission denied = root 可用但本应用尚未授权。")
             }
         )
-        if (result.ok && hitPath != null) suPath = hitPath
+        if (result.ok && hitPath != null) {
+            suPath = hitPath
+            knownPath = hitPath
+            failStreak = 0
+        } else {
+            failStreak++
+        }
         cached = result
         cachedAt = now
         Logs.i("root", "probe ok=${result.ok} :: ${result.detail.replace("\n", " | ")}")
