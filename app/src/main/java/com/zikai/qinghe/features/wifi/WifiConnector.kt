@@ -64,6 +64,22 @@ object WifiConnector {
         }
     }
 
+    /** 触发扫描并等系统回填结果（扫描通常 2~3 秒完成） */
+    fun startScanAndWait(ctx: Context, waitMs: Long = 2_500L) {
+        startScan(ctx)
+        runCatching { Thread.sleep(waitMs) }
+    }
+
+    /** 系统说"命令被接受"——只有明确 initiated/success/connected 才算，拒绝类输出一律算失败 */
+    private fun connectAccepted(out: String): Boolean {
+        val s = out.lowercase()
+        if (s.contains("fail") || s.contains("error") || s.contains("no suitable") ||
+            s.contains("not found") || s.contains("cannot") || s.contains("unable") ||
+            s.contains("invalid") || s.contains("reject")
+        ) return false
+        return s.contains("initiated") || s.contains("success") || s.contains("connected")
+    }
+
     /**
      * 重建一次 WiFi 连接（关→开），用于门户登录成功后让系统 NetworkMonitor
      * 重新验证网络并清掉「登录到 WLAN 网络」通知/感叹号。会话按 MAC 保持，重连不会掉登录。
@@ -100,8 +116,8 @@ object WifiConnector {
 
     data class VisibleAp(val ssid: String, val rssi: Int)
 
-    /** 解析 `cmd wifi list-scan-results`：可见 SSID 及信号，强到弱 */
-    fun scanVisible(ctx: Context): List<VisibleAp> {
+    /** 解析 `cmd wifi list-scan-results`：可见 SSID 及信号，强到弱；超过 maxAgeSec 的旧扫描结果丢弃 */
+    fun scanVisible(ctx: Context, maxAgeSec: Int = 180): List<VisibleAp> {
         val out = runCatching { RootShell.exec("cmd wifi list-scan-results") }.getOrDefault("")
         if (out.isBlank()) return emptyList()
         val list = ArrayList<VisibleAp>()
@@ -109,6 +125,8 @@ object WifiConnector {
             val t = line.trim().split(Regex("\\s+"))
             if (t.size < 6) return@forEach
             val rssi = t[2].substringBefore('(').toIntOrNull() ?: return@forEach
+            val age = t[3].toDoubleOrNull() ?: 0.0
+            if (age > maxAgeSec) return@forEach
             val flagIdx = t.indexOfFirst { it.startsWith("[") }
             if (flagIdx <= 4) return@forEach
             val ssid = t.subList(4, flagIdx).joinToString(" ").trim()
@@ -143,10 +161,7 @@ object WifiConnector {
             return false
         }
         val out = RootShell.exec("cmd wifi connect-network \"$target\" open", timeoutSec = 15)
-        val ok = out.contains("initiated", ignoreCase = true) ||
-            out.contains("success", ignoreCase = true) ||
-            out.contains("connected", ignoreCase = true) ||
-            (!out.contains("fail", ignoreCase = true) && !out.contains("error", ignoreCase = true))
+        val ok = connectAccepted(out)
         Logs.i("wifi", "连接开放网络 $target: ${out.trim().lineSequence().firstOrNull()?.take(60) ?: "无输出"}")
         return ok
     }
@@ -186,9 +201,7 @@ object WifiConnector {
         }
         commands.forEach { cmd ->
             val out = RootShell.exec(cmd, timeoutSec = 15)
-            val ok = out.contains("success", ignoreCase = true) ||
-                out.contains("connected", ignoreCase = true) ||
-                (!out.contains("fail", ignoreCase = true) && !out.contains("error", ignoreCase = true))
+            val ok = connectAccepted(out)
             Logs.i("wifi", "连接 $ssid: $safeLabel -> ${out.lineSequence().firstOrNull()?.take(60) ?: "无输出"}")
             if (ok) return true
         }

@@ -27,6 +27,7 @@ class WifiDetailActivity : BaseActivity() {
 
     @Volatile
     private var lastSysSyncAt = 0L
+    private var justCreated = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -36,6 +37,8 @@ class WifiDetailActivity : BaseActivity() {
     override fun onResume() {
         super.onResume()
         UiFeedback.onResume()
+        // 回到页面时刷新「已连接」状态，并让服务再检测一次范围内已保存的 WiFi
+        if (!justCreated) showList() else justCreated = false
     }
 
     override fun onPause() {
@@ -91,7 +94,7 @@ class WifiDetailActivity : BaseActivity() {
         top.addRow(addRow)
         content.addView(top)
 
-        content.addView(Ui.title(this, "系统里连接过的 WiFi 会自动备份到这里（含密码），系统 WiFi 配置丢失后仍可重新连接", 12f).apply {
+        content.addView(Ui.title(this, "范围内的已保存网络会自动连接；系统里连接过的 WiFi 会自动备份到这里（含密码）", 12f).apply {
             setTextColor(getColor(R.color.text_muted))
             typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
             setPadding(Ui.dp(this@WifiDetailActivity, 4f), 0, Ui.dp(this@WifiDetailActivity, 4f), Ui.dp(this@WifiDetailActivity, 14f))
@@ -106,7 +109,9 @@ class WifiDetailActivity : BaseActivity() {
         } else {
             val group = Ui.Group(this)
             accounts.forEach { account ->
-                val ok = account.ready
+                // 蓝点 = 当前正连着的这个 WiFi；灰点 = 只是保存着、当前没连
+                val connected = !ssid.isNullOrBlank() && account.ssid.isNotBlank() &&
+                    account.key == ssid.trim().lowercase()
                 val row = Ui.settingRow(
                     this,
                     account.ssid.ifBlank { "任意门户 WiFi" },
@@ -119,13 +124,13 @@ class WifiDetailActivity : BaseActivity() {
                         } else {
                             append("仅 WiFi 密码")
                         }
-                        if (account.ssid.isNotBlank()) append(" · 自动连接")
+                        if (account.ssid.isNotBlank()) append(if (connected) " · 当前已连接" else " · 自动连接")
                     }
                 )
                 val dot = View(this).apply {
                     background = Ui.rounded(
                         this@WifiDetailActivity,
-                        if (ok) R.color.switch_on else R.color.surface_alt,
+                        if (connected) R.color.switch_on else R.color.surface_alt,
                         999f
                     )
                     layoutParams = LinearLayout.LayoutParams(
@@ -133,6 +138,13 @@ class WifiDetailActivity : BaseActivity() {
                     ).apply { marginEnd = Ui.dp(this@WifiDetailActivity, 10f) }
                 }
                 row.addView(dot, 0)
+                if (connected) {
+                    val chip = Ui.chip(this, "已连接", R.color.switch_on)
+                    val lp = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { marginEnd = Ui.dp(this@WifiDetailActivity, 6f) }
+                    row.addView(chip, lp)
+                }
                 row.addView(Ui.chevron(this))
                 row.isClickable = true
                 row.setOnClickListener {
@@ -145,6 +157,8 @@ class WifiDetailActivity : BaseActivity() {
         }
 
         mount(content)
+        // 进页面就检测一次：范围内有已保存的 WiFi 就立刻尝试连接
+        WifiAutoLoginService.kickAutoConnect(this)
     }
 
     private fun accountRow(account: WifiAccount): LinearLayout {
